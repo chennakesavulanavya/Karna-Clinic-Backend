@@ -14,7 +14,8 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/admin/settings")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "http://localhost:5173")
+@CrossOrigin(origins = {"http://localhost:5173",
+        "https://your-vercel-app.vercel.app","*"})
 public class AdminSettingsController {
 
     private final AdminSettingsService adminSettingsService;
