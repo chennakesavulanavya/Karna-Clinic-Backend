@@ -14,8 +14,6 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/admin/settings")
 @RequiredArgsConstructor
-@CrossOrigin(origins = {"http://localhost:5173",
-        "https://your-vercel-app.vercel.app","*"})
 public class AdminSettingsController {
 
     private final AdminSettingsService adminSettingsService;
@@ -63,7 +61,10 @@ public class AdminSettingsController {
 
         return ResponseEntity.ok(response);
     }
-    
+
+    /**
+     * Admin Login
+     */
     @PostMapping("/login")
     public ResponseEntity<?> login(
             @RequestBody AdminSettings request

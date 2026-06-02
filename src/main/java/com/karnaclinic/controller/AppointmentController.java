@@ -22,8 +22,7 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/appointments")
 @RequiredArgsConstructor
-@CrossOrigin(origins = {"http://localhost:5173",
-        "https://your-vercel-app.vercel.app","*"})
+
 public class AppointmentController {
 
 	private final AppointmentService appointmentService;
