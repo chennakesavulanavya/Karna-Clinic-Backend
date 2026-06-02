@@ -19,7 +19,13 @@ public class EmailService {
     @Value("${BREVO_API_KEY}")
     private String brevoApiKey;
 
-    public void sendAppointmentConfirmation(Appointment appointment) {
+    @Value("${ADMIN_EMAIL}")
+    private String adminEmail;
+
+    private void sendEmail(String toEmail,
+                           String toName,
+                           String subject,
+                           String htmlContent) {
 
         try {
 
@@ -41,41 +47,11 @@ public class EmailService {
                     "to",
                     new Object[] {
                             Map.of(
-                                    "email", appointment.getEmail(),
-                                    "name", appointment.getFullName())
+                                    "email", toEmail,
+                                    "name", toName)
                     });
 
-            requestBody.put(
-                    "subject",
-                    "Appointment Confirmed - Karna Clinic");
-
-            String htmlContent =
-                    "<html><body>"
-                            + "<h2>Appointment Confirmed</h2>"
-                            + "<p>Hello <b>" + appointment.getFullName() + "</b>,</p>"
-                            + "<p>Your appointment has been successfully confirmed.</p>"
-                            + "<hr>"
-                            + "<p><b>Appointment ID:</b> "
-                            + appointment.getAppointmentId() + "</p>"
-
-                            + "<p><b>Date:</b> "
-                            + appointment.getAppointmentDate() + "</p>"
-
-                            + "<p><b>Time:</b> "
-                            + appointment.getSlot() + "</p>"
-
-                            + "<p><b>Payment:</b> ₹"
-                            + appointment.getPaymentAmount() + "</p>"
-
-                            + "<p><b>Doctor WhatsApp:</b><br>"
-                            + "<a href='https://wa.me/918555866631'>"
-                            + "Contact Doctor"
-                            + "</a></p>"
-
-                            + "<br>"
-                            + "<p>Thank you,<br><b>Karna Clinic</b></p>"
-                            + "</body></html>";
-
+            requestBody.put("subject", subject);
             requestBody.put("htmlContent", htmlContent);
 
             HttpEntity<Map<String, Object>> entity =
@@ -94,5 +70,88 @@ public class EmailService {
             System.out.println("Brevo Email Failed");
             e.printStackTrace();
         }
+    }
+
+    public void sendAppointmentConfirmation(Appointment appointment) {
+
+        String htmlContent =
+                "<html><body>"
+                        + "<h2>Appointment Confirmed</h2>"
+                        + "<p>Hello <b>" + appointment.getFullName() + "</b>,</p>"
+                        + "<p>Your appointment has been successfully confirmed.</p>"
+                        + "<hr>"
+
+                        + "<p><b>Appointment ID:</b> "
+                        + appointment.getAppointmentId() + "</p>"
+
+                        + "<p><b>Date:</b> "
+                        + appointment.getAppointmentDate() + "</p>"
+
+                        + "<p><b>Time:</b> "
+                        + appointment.getSlot() + "</p>"
+
+                        + "<p><b>Payment:</b> ₹"
+                        + appointment.getPaymentAmount() + "</p>"
+
+                        + "<p><b>Doctor WhatsApp:</b><br>"
+                        + "<a href='https://wa.me/918555866631'>"
+                        + "Contact Doctor"
+                        + "</a></p>"
+
+                        + "<br>"
+                        + "<p>Thank you,<br><b>Karna Clinic</b></p>"
+                        + "</body></html>";
+
+        sendEmail(
+                appointment.getEmail(),
+                appointment.getFullName(),
+                "Appointment Confirmed - Karna Clinic",
+                htmlContent
+        );
+    }
+
+    public void sendAdminNotification(Appointment appointment) {
+
+        String htmlContent =
+                "<html><body>"
+                        + "<h2>🔔 New Appointment Received</h2>"
+
+                        + "<p><b>Patient Name:</b> "
+                        + appointment.getFullName() + "</p>"
+
+                        + "<p><b>Email:</b> "
+                        + appointment.getEmail() + "</p>"
+
+                        + "<p><b>Phone:</b> "
+                        + appointment.getPhone() + "</p>"
+
+                        + "<p><b>Age:</b> "
+                        + appointment.getAge() + "</p>"
+
+                        + "<p><b>Issue:</b> "
+                        + appointment.getIssue() + "</p>"
+
+                        + "<p><b>Date:</b> "
+                        + appointment.getAppointmentDate() + "</p>"
+
+                        + "<p><b>Time:</b> "
+                        + appointment.getSlot() + "</p>"
+
+                        + "<p><b>Payment:</b> ₹"
+                        + appointment.getPaymentAmount() + "</p>"
+
+                        + "<p><b>Appointment ID:</b> "
+                        + appointment.getAppointmentId() + "</p>"
+
+                        + "</body></html>";
+
+        sendEmail(
+                adminEmail,
+                "Karna Clinic Admin",
+                "New Appointment Booked - Karna Clinic",
+                htmlContent
+        );
+
+        System.out.println("Admin notification sent");
     }
 }

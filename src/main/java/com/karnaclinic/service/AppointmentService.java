@@ -34,6 +34,9 @@ public class AppointmentService {
             emailService.sendAppointmentConfirmation(
                     savedAppointment
             );
+            
+            emailService.sendAdminNotification(savedAppointment);
+
 
         } catch (Exception e) {
 
