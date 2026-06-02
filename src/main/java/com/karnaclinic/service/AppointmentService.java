@@ -39,8 +39,9 @@ public class AppointmentService {
 
             System.out.println(
                     "Email sending failed: "
-                            + e.getMessage()
             );
+            
+            e.printStackTrace();
         }
 
         return savedAppointment;
