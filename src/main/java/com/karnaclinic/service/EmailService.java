@@ -1,75 +1,98 @@
 package com.karnaclinic.service;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
 import com.karnaclinic.entity.Appointment;
 
-import lombok.RequiredArgsConstructor;
-
 @Service
-@RequiredArgsConstructor
 public class EmailService {
 
-    private final JavaMailSender mailSender;
+    @Value("${BREVO_API_KEY}")
+    private String brevoApiKey;
 
-    @Value("${spring.mail.username}")
-    private String senderEmail;
+    public void sendAppointmentConfirmation(Appointment appointment) {
 
-    public void sendAppointmentConfirmation(
-            Appointment appointment
-    ) {
+        try {
 
-        SimpleMailMessage message =
-                new SimpleMailMessage();
+            RestTemplate restTemplate = new RestTemplate();
 
-        message.setFrom(senderEmail);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("api-key", brevoApiKey);
 
-        message.setTo(
-                appointment.getEmail()
-        );
+            Map<String, Object> requestBody = new HashMap<>();
 
-        message.setSubject(
-                "Appointment Confirmed - Karna Clinic"
-        );
+            Map<String, String> sender = new HashMap<>();
+            sender.put("name", "Karna Clinic");
+            sender.put("email", "sravsvr2023@gmail.com");
 
-        String body =
-                "Hello "
-                + appointment.getFullName()
-                + ",\n\n"
+            requestBody.put("sender", sender);
 
-                + "Your appointment is confirmed.\n\n"
+            requestBody.put(
+                    "to",
+                    new Object[] {
+                            Map.of(
+                                    "email", appointment.getEmail(),
+                                    "name", appointment.getFullName())
+                    });
 
-                + "Appointment ID : "
-                + appointment.getAppointmentId()
-                + "\n"
+            requestBody.put(
+                    "subject",
+                    "Appointment Confirmed - Karna Clinic");
 
-                + "Date : "
-                + appointment.getAppointmentDate()
-                + "\n"
+            String htmlContent =
+                    "<html><body>"
+                            + "<h2>Appointment Confirmed</h2>"
+                            + "<p>Hello <b>" + appointment.getFullName() + "</b>,</p>"
+                            + "<p>Your appointment has been successfully confirmed.</p>"
+                            + "<hr>"
+                            + "<p><b>Appointment ID:</b> "
+                            + appointment.getAppointmentId() + "</p>"
 
-                + "Time : "
-                + appointment.getSlot()
-                + "\n"
+                            + "<p><b>Date:</b> "
+                            + appointment.getAppointmentDate() + "</p>"
 
-                + "Payment : ₹"
-                + appointment.getPaymentAmount()
-                + "\n\n"
+                            + "<p><b>Time:</b> "
+                            + appointment.getSlot() + "</p>"
 
-                + "Doctor WhatsApp:\n"
-                + "https://wa.me/918555866631\n\n"
+                            + "<p><b>Payment:</b> ₹"
+                            + appointment.getPaymentAmount() + "</p>"
 
-                + "Thank you,\n"
-                + "Karna Clinic";
+                            + "<p><b>Doctor WhatsApp:</b><br>"
+                            + "<a href='https://wa.me/918555866631'>"
+                            + "Contact Doctor"
+                            + "</a></p>"
 
-        message.setText(body);
+                            + "<br>"
+                            + "<p>Thank you,<br><b>Karna Clinic</b></p>"
+                            + "</body></html>";
 
-        mailSender.send(message);
+            requestBody.put("htmlContent", htmlContent);
 
-        System.out.println(
-            "Email sent successfully"
-        );
+            HttpEntity<Map<String, Object>> entity =
+                    new HttpEntity<>(requestBody, headers);
+
+            ResponseEntity<String> response =
+                    restTemplate.postForEntity(
+                            "https://api.brevo.com/v3/smtp/email",
+                            entity,
+                            String.class);
+
+            System.out.println("Brevo Email Sent: " + response.getBody());
+
+        } catch (Exception e) {
+
+            System.out.println("Brevo Email Failed");
+            e.printStackTrace();
+        }
     }
 }
