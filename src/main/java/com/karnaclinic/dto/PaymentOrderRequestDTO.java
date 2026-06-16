@@ -7,4 +7,9 @@ public class PaymentOrderRequestDTO {
 
     private Integer amount;
 
+    private String customerName;
+
+    private String customerEmail;
+
+    private String customerPhone;
 }

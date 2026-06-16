@@ -6,6 +6,19 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.UUID;
+
+import org.springframework.web.multipart.MultipartFile;
+
+import com.karnaclinic.dto.ImageUploadResponseDTO;
+import com.karnaclinic.repository.DoctorRepository;
+
+
 import java.util.List;
 
 @RestController
@@ -15,11 +28,13 @@ import java.util.List;
 public class DoctorController {
 
     private final DoctorService doctorService;
+    private final DoctorRepository doctorRepository;
+
 
     // PUBLIC API
-    @GetMapping
+    @GetMapping("/public")
     public ResponseEntity<List<Doctor>> getAvailableDoctors() {
-        return ResponseEntity.ok(doctorService.getAvailableDoctors());
+        return ResponseEntity.ok(doctorRepository.findByAvailableTrueOrderByDisplayOrderAsc());
     }
 
     @GetMapping("/{id}")
@@ -57,12 +72,45 @@ public class DoctorController {
         return ResponseEntity.noContent().build();
     }
 
-    @PatchMapping("/admin/{id}/toggle")
+    @PutMapping("/admin/{id}/toggle")
     public ResponseEntity<Doctor> toggleDoctor(
             @PathVariable Long id) {
 
         return ResponseEntity.ok(
                 doctorService.toggleAvailability(id)
         );
+    }
+    
+    
+    @PostMapping("/admin/upload")
+    public ImageUploadResponseDTO uploadDoctorImage(
+            @RequestParam("file") MultipartFile file)
+            throws IOException {
+
+        String uploadDir =
+                "uploads/doctors/";
+
+        File directory = new File(uploadDir);
+
+        if (!directory.exists()) {
+            directory.mkdirs();
+        }
+
+        String extension =
+                file.getOriginalFilename()
+                    .substring(file.getOriginalFilename().lastIndexOf("."));
+
+        String fileName =
+                UUID.randomUUID() + extension;
+
+        Path filePath =
+                Paths.get(uploadDir + fileName);
+
+        Files.write(filePath, file.getBytes());
+
+        String imageUrl =
+                "/uploads/doctors/" + fileName;
+
+        return new ImageUploadResponseDTO(imageUrl);
     }
 }

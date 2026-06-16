@@ -5,10 +5,10 @@ import lombok.Data;
 
 @Data
 @AllArgsConstructor
-public class PaymentOrderResponseDTO {
+public class CashfreeOrderResponseDTO {
+
+    private String paymentSessionId;
 
     private String orderId;
-    private Integer amount;
-    private String currency;
 
 }

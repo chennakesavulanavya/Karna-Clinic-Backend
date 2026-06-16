@@ -22,21 +22,21 @@ public class DoctorServiceImpl implements DoctorService {
     }
 
     @Override
-    public Doctor updateDoctor(Long id, Doctor doctor) {
+    public Doctor updateDoctor(Long id, Doctor updatedDoctor) {
 
-        Doctor existing = doctorRepository.findById(id)
+        Doctor doctor = doctorRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Doctor not found"));
 
-        existing.setFullName(doctor.getFullName());
-        existing.setSpecialization(doctor.getSpecialization());
-        existing.setQualification(doctor.getQualification());
-        existing.setExperience(doctor.getExperience());
-        existing.setBio(doctor.getBio());
-        existing.setImageUrl(doctor.getImageUrl());
-        existing.setConsultationFee(doctor.getConsultationFee());
-        existing.setAvailable(doctor.getAvailable());
+        doctor.setFullName(updatedDoctor.getFullName());
+        doctor.setSpecialization(updatedDoctor.getSpecialization());
+        doctor.setQualification(updatedDoctor.getQualification());
+        doctor.setExperience(updatedDoctor.getExperience());
+        doctor.setBio(updatedDoctor.getBio());
+        doctor.setImageUrl(updatedDoctor.getImageUrl());
+        doctor.setConsultationFee(updatedDoctor.getConsultationFee());
+        doctor.setAvailable(updatedDoctor.getAvailable());
 
-        return doctorRepository.save(existing);
+        return doctorRepository.save(doctor);
     }
 
     @Override
