@@ -1,40 +1,57 @@
 package com.karnaclinic.controller;
 
-import com.karnaclinic.dto.PaymentOrderRequestDTO;
-import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
-import com.karnaclinic.service.CashfreeService;
-import com.karnaclinic.dto.CashfreeOrderResponseDTO;
-import com.karnaclinic.dto.CashfreePaymentStatusDTO;;
+
+import com.karnaclinic.dto.PaymentOrderRequestDTO;
+import com.karnaclinic.dto.PaymentOrderResponseDTO;
+import com.karnaclinic.service.RazorpayService;
+import org.springframework.http.ResponseEntity;
+
+import com.karnaclinic.dto.PaymentVerifyDTO;
+
+import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/payment")
 @RequiredArgsConstructor
-@CrossOrigin
+@CrossOrigin(origins = "*")
 public class PaymentController {
 
-    private final CashfreeService cashfreeService;
-    
-    @PostMapping("/cashfree/create-order")
-    public CashfreeOrderResponseDTO createCashfreeOrder(
-            @RequestBody PaymentOrderRequestDTO request
-    ) {
+    private final RazorpayService razorpayService;
 
-        return cashfreeService.createOrder(
-                request.getAmount(),
-                request.getCustomerName(),
-                request.getCustomerEmail(),
-                request.getCustomerPhone()
-        );
+    @PostMapping("/create-order")
+    public PaymentOrderResponseDTO createOrder(
+            @RequestBody PaymentOrderRequestDTO request) {
+
+        return razorpayService.createOrder(
+
+                request.getAmount());
+
     }
     
-    @GetMapping("/cashfree/status/{orderId}")
-    public CashfreePaymentStatusDTO getStatus(
-            @PathVariable String orderId
-    ) {
+    @PostMapping("/verify")
+    public ResponseEntity<?> verifyPayment(
 
-        return new CashfreePaymentStatusDTO(
-                cashfreeService.getPaymentStatus(orderId)
-        );
+            @RequestBody PaymentVerifyDTO request) {
+
+        boolean verified = razorpayService.verifyPayment(
+
+                request.getRazorpayOrderId(),
+
+                request.getRazorpayPaymentId(),
+
+                request.getRazorpaySignature());
+
+        if (verified) {
+
+            return ResponseEntity.ok().body("PAYMENT_VERIFIED");
+
+        }
+
+        return ResponseEntity
+                .badRequest()
+                .body("PAYMENT_VERIFICATION_FAILED");
+
     }
+
 }

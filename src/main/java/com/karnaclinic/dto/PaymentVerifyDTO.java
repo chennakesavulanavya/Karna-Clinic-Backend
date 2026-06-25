@@ -7,7 +7,12 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class CashfreePaymentStatusDTO {
+public class PaymentVerifyDTO {
 
-    private String paymentStatus;
+    private String razorpayOrderId;
+
+    private String razorpayPaymentId;
+
+    private String razorpaySignature;
+
 }

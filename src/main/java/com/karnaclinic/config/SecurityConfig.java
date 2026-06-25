@@ -44,7 +44,9 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(
                 List.of(
                         "http://localhost:5173",
-                        "https://karna-clinic-frontend.vercel.app"
+                        "https://karna-clinic-frontend.vercel.app",
+                        "https://karnaclinic.com",
+                        "https://www.karnaclinic.com"
                 )
         );
 
@@ -58,8 +60,14 @@ public class SecurityConfig {
                 )
         );
 
-        configuration.setAllowedHeaders(
-                List.of("*")
+        configuration.setAllowedHeaders(List.of("*"));
+
+        configuration.setAllowCredentials(true);
+
+        configuration.setExposedHeaders(
+                List.of(
+                        "Authorization"
+                )
         );
 
         UrlBasedCorsConfigurationSource source =
