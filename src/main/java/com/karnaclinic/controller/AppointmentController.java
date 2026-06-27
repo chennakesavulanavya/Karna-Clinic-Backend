@@ -75,6 +75,8 @@ public class AppointmentController {
 
 		return ResponseEntity.ok(appointment);
 	}
+	
+	
 
 	/**
 	 * Update Appointment Status BOOKED COMPLETED CANCELLED
