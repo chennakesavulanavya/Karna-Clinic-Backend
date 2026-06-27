@@ -56,11 +56,10 @@ public class Appointment {
     private Integer paymentAmount;
 
     private String paymentId;
-
-    /**
-     * Uploaded Screenshot Name / Path
-     */
-    private String paymentScreenshot;
+    
+    private Long doctorId;
+    
+    private String doctorName;
     
     @Column(columnDefinition = "TEXT")
     private String medicalReports;

@@ -87,44 +87,6 @@ public class AppointmentController {
 		return ResponseEntity.ok(updatedAppointment);
 	}
 
-	/**
-	 * Screenshoots Store
-	 */
-
-	@PostMapping("/upload-screenshot")
-	public ResponseEntity<String> uploadScreenshot(@RequestParam("file") MultipartFile file) {
-
-		try {
-
-			if (file.isEmpty()) {
-				return ResponseEntity.badRequest().body("Please select a file");
-			}
-
-			String contentType = file.getContentType();
-
-			if (contentType == null || !(contentType.equals("image/jpeg") || contentType.equals("image/jpg")
-					|| contentType.equals("image/png"))) {
-
-				return ResponseEntity.badRequest().body("Only JPG, JPEG and PNG files are allowed");
-			}
-
-			String fileName = System.currentTimeMillis() + "_" + file.getOriginalFilename();
-
-			Path uploadPath = Paths.get("uploads/payments");
-
-			if (!Files.exists(uploadPath)) {
-				Files.createDirectories(uploadPath);
-			}
-
-			Files.copy(file.getInputStream(), uploadPath.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-
-			return ResponseEntity.ok(fileName);
-
-		} catch (Exception e) {
-
-			return ResponseEntity.badRequest().body("Upload failed: " + e.getMessage());
-		}
-	}
 	
 	/**Reports Upload*/
 	@PostMapping("/upload-medical-reports")
