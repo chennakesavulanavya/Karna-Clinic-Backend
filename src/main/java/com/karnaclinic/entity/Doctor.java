@@ -39,6 +39,24 @@ public class Doctor {
     private Integer displayOrder = 0;
 
     private LocalDateTime createdAt;
+    
+    
+    @Column(unique = true)
+    private String email;
+
+    private String phone;
+
+    private String passwordHash;
+
+    private Boolean active = true;
+
+    private LocalDateTime lastLogin;
+    
+    @Enumerated(EnumType.STRING)
+    private DoctorRole role = DoctorRole.DOCTOR;
+
+    @Column(name = "is_admin")
+    private Boolean isAdmin = false;
 
     @PrePersist
     public void prePersist() {

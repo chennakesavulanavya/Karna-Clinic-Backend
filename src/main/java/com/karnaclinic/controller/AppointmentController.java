@@ -8,12 +8,14 @@ import org.springframework.web.bind.annotation.*;
 import com.karnaclinic.dto.AppointmentStatsDTO;
 import com.karnaclinic.entity.Appointment;
 import com.karnaclinic.service.AppointmentService;
+import com.karnaclinic.dto.DoctorDashboardDTO;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.time.LocalDate;
 
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,7 +28,6 @@ import lombok.RequiredArgsConstructor;
 public class AppointmentController {
 
 	private final AppointmentService appointmentService;
-
 	/**
 	 * Create Appointment
 	 */
@@ -56,6 +57,42 @@ public class AppointmentController {
 		return ResponseEntity.ok(appointmentService.getRecentAppointments());
 	}
 
+	@GetMapping("/doctor/{doctorId}/patient/{appointmentId}")
+	public ResponseEntity<Appointment> getPatientDetails(
+
+			@PathVariable Long doctorId,
+
+			@PathVariable Long appointmentId) {
+
+		return ResponseEntity.ok(appointmentService.getPatientDetails(doctorId, appointmentId));
+	}
+
+	/**
+	 * Get Available Slots
+	 */
+	@GetMapping("/available-slots")
+	public ResponseEntity<List<String>> getAvailableSlots(
+
+			@RequestParam Long doctorId,
+
+			@RequestParam LocalDate date
+
+	) {
+
+		return ResponseEntity.ok(
+
+				appointmentService.getAvailableSlots(
+
+						doctorId,
+
+						date
+
+				)
+
+		);
+
+	}
+
 	/**
 	 * All Appointments
 	 */
@@ -75,8 +112,18 @@ public class AppointmentController {
 
 		return ResponseEntity.ok(appointment);
 	}
-	
-	
+
+	@GetMapping("/doctor/{doctorId}")
+	public ResponseEntity<List<Appointment>> getDoctorAppointments(@PathVariable Long doctorId) {
+
+		return ResponseEntity.ok(appointmentService.getDoctorAppointments(doctorId));
+	}
+
+	@GetMapping("/doctor/{doctorId}/dashboard")
+	public ResponseEntity<DoctorDashboardDTO> getDoctorDashboard(@PathVariable Long doctorId) {
+
+		return ResponseEntity.ok(appointmentService.getDoctorDashboard(doctorId));
+	}
 
 	/**
 	 * Update Appointment Status BOOKED COMPLETED CANCELLED
@@ -89,54 +136,66 @@ public class AppointmentController {
 		return ResponseEntity.ok(updatedAppointment);
 	}
 
-	
-	/**Reports Upload*/
+	@PutMapping("/doctor/{doctorId}/consultation/{appointmentId}/start")
+	public ResponseEntity<Appointment> startConsultation(
+
+			@PathVariable Long doctorId,
+
+			@PathVariable Long appointmentId) {
+
+		return ResponseEntity.ok(appointmentService.startConsultation(doctorId, appointmentId));
+	}
+
+	@PutMapping("/doctor/{doctorId}/consultation/{appointmentId}/complete")
+	public ResponseEntity<Appointment> completeConsultation(
+
+			@PathVariable Long doctorId,
+
+			@PathVariable Long appointmentId) {
+
+		return ResponseEntity.ok(appointmentService.completeConsultation(doctorId, appointmentId));
+	}
+
+	@GetMapping("/doctor/{doctorId}/today")
+	public ResponseEntity<List<Appointment>> getTodayAppointments(@PathVariable Long doctorId) {
+
+		return ResponseEntity.ok(appointmentService.getTodayAppointments(doctorId));
+	}
+
+	@GetMapping("/doctor/{doctorId}/upcoming")
+	public ResponseEntity<List<Appointment>> getUpcomingAppointments(@PathVariable Long doctorId) {
+
+		return ResponseEntity.ok(appointmentService.getUpcomingAppointments(doctorId));
+	}
+
+	/** Reports Upload */
 	@PostMapping("/upload-medical-reports")
-	public ResponseEntity<List<String>> uploadMedicalReports(
-	        @RequestParam("files") MultipartFile[] files
-	) {
-	    List<String> uploadedFiles = new ArrayList<>();
+	public ResponseEntity<List<String>> uploadMedicalReports(@RequestParam("files") MultipartFile[] files) {
+		List<String> uploadedFiles = new ArrayList<>();
 
-	    try {
+		try {
 
-	        String uploadDir =
-	                "uploads/medical-reports/";
+			String uploadDir = "uploads/medical-reports/";
 
-	        Files.createDirectories(
-	                Paths.get(uploadDir)
-	        );
+			Files.createDirectories(Paths.get(uploadDir));
 
-	        for (MultipartFile file : files) {
+			for (MultipartFile file : files) {
 
-	            String fileName =
-	                    System.currentTimeMillis()
-	                    + "_"
-	                    + file.getOriginalFilename();
+				String fileName = System.currentTimeMillis() + "_" + file.getOriginalFilename();
 
-	            Path path =
-	                    Paths.get(
-	                            uploadDir,
-	                            fileName
-	                    );
+				Path path = Paths.get(uploadDir, fileName);
 
-	            Files.copy(
-	                    file.getInputStream(),
-	                    path,
-	                    StandardCopyOption.REPLACE_EXISTING
-	            );
+				Files.copy(file.getInputStream(), path, StandardCopyOption.REPLACE_EXISTING);
 
-	            uploadedFiles.add(fileName);
-	        }
+				uploadedFiles.add(fileName);
+			}
 
-	        return ResponseEntity.ok(
-	                uploadedFiles
-	        );
+			return ResponseEntity.ok(uploadedFiles);
 
-	    } catch (Exception e) {
+		} catch (Exception e) {
 
-	        return ResponseEntity.badRequest()
-	                .body(new ArrayList<>());
-	    }
+			return ResponseEntity.badRequest().body(new ArrayList<>());
+		}
 	}
 
 	/**

@@ -1,14 +1,15 @@
 package com.karnaclinic.service;
 
 import com.karnaclinic.entity.Doctor;
+import com.karnaclinic.dto.*;
 
 import java.util.List;
 
 public interface DoctorService {
 
-    Doctor createDoctor(Doctor doctor);
+    Doctor createDoctor(DoctorRequestDTO request);
 
-    Doctor updateDoctor(Long id, Doctor doctor);
+    Doctor updateDoctor(Long id, DoctorRequestDTO request);
 
     void deleteDoctor(Long id);
 
@@ -19,4 +20,6 @@ public interface DoctorService {
     List<Doctor> getAvailableDoctors();
 
     Doctor toggleAvailability(Long id);
+    
+    Doctor getAdminDoctor();
 }

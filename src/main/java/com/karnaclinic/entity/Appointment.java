@@ -59,10 +59,24 @@ public class Appointment {
     
     private Long doctorId;
     
+    @Column(name = "doctor_name")
     private String doctorName;
+    
+    @Column(name = "specialization")
+    private String specialization;
     
     @Column(columnDefinition = "TEXT")
     private String medicalReports;
+    
+    @Column(name = "consultant_type")
+    private String consultantType;
+    
+    @Column(name = "meeting_link")
+    private String meetingLink;
+
+
+    @Column(name = "google_event_id")
+    private String googleEventId;
 
     /**
      * Appointment Status
@@ -76,4 +90,13 @@ public class Appointment {
      * Booking Timestamp
      */
     private LocalDateTime bookedAt;
+    
+    /**
+     * Appointment Reminder
+     *
+     * false = reminder has not been sent
+     * true  = reminder has already been sent
+     */
+    @Column(name = "reminder_sent")
+    private Boolean reminderSent = false;
 }

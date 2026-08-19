@@ -14,70 +14,77 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration
 public class SecurityConfig {
 
-    @Bean
-    public SecurityFilterChain securityFilterChain(
-            HttpSecurity http
-    ) throws Exception {
+	@Bean
+	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
-        http
-                .cors(Customizer.withDefaults())
+		http
 
-                .csrf(csrf -> csrf.disable())
+				.csrf(csrf -> csrf.disable())
 
-                .authorizeHttpRequests(auth -> auth
-                        .anyRequest().permitAll()
-                )
+				.cors(cors -> cors.configurationSource(request -> {
 
-                .formLogin(form -> form.disable())
+					CorsConfiguration config = new CorsConfiguration();
 
-                .httpBasic(httpBasic -> httpBasic.disable());
+					config.setAllowedOrigins(List.of(
 
-        return http.build();
-    }
+							"http://localhost:5173",
 
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
+							"https://karna-clinic-frontend.vercel.app",
+							
+							"https://www.karnaclinic.com",
+							
+							"https://karnaclinic.com/"
 
-        CorsConfiguration configuration =
-                new CorsConfiguration();
+				));
 
-        configuration.setAllowedOrigins(
-                List.of(
-                        "http://localhost:5173",
-                        "https://karna-clinic-frontend.vercel.app",
-                        "https://karnaclinic.com",
-                        "https://www.karnaclinic.com"
-                )
-        );
+					config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
 
-        configuration.setAllowedMethods(
-                List.of(
-                        "GET",
-                        "POST",
-                        "PUT",
-                        "DELETE",
-                        "OPTIONS"
-                )
-        );
+					config.setAllowedHeaders(List.of("*"));
 
-        configuration.setAllowedHeaders(List.of("*"));
+					return config;
 
-        configuration.setAllowCredentials(true);
+				}))
 
-        configuration.setExposedHeaders(
-                List.of(
-                        "Authorization"
-                )
-        );
+				.authorizeHttpRequests(
 
-        UrlBasedCorsConfigurationSource source =
-                new UrlBasedCorsConfigurationSource();
+						auth -> auth
 
-        source.registerCorsConfiguration(
-                "/**",
-                configuration
-        );
+								.requestMatchers(
 
-        return source;
-    }
+										"/api/**"
+
+								)
+
+								.permitAll()
+
+								.anyRequest().permitAll()
+
+				);
+
+		return http.build();
+
+	}
+
+	@Bean
+	public CorsConfigurationSource corsConfigurationSource() {
+
+		CorsConfiguration configuration = new CorsConfiguration();
+
+		configuration.setAllowedOrigins(List.of("http://localhost:5173", "https://karna-clinic-frontend.vercel.app",
+				"https://karnaclinic.com", "https://www.karnaclinic.com"));
+
+		configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+
+		configuration.setAllowedHeaders(List.of("*"));
+
+		configuration.setAllowCredentials(true);
+
+		configuration.setExposedHeaders(List.of("Authorization"));
+
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+
+		source.registerCorsConfiguration("/**", configuration);
+
+		return source;
+	}
 }

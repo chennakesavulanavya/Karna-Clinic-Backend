@@ -2,6 +2,7 @@ package com.karnaclinic.controller;
 
 import com.karnaclinic.entity.Doctor;
 import com.karnaclinic.service.DoctorService;
+import com.karnaclinic.dto.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -18,99 +19,87 @@ import org.springframework.web.multipart.MultipartFile;
 import com.karnaclinic.dto.ImageUploadResponseDTO;
 import com.karnaclinic.repository.DoctorRepository;
 
-
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/doctors")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
 public class DoctorController {
 
-    private final DoctorService doctorService;
-    private final DoctorRepository doctorRepository;
+	private final DoctorService doctorService;
+	private final DoctorRepository doctorRepository;
 
+	// PUBLIC API
+	@GetMapping("/public")
+	public ResponseEntity<List<Doctor>> getAvailableDoctors() {
+		return ResponseEntity.ok(doctorRepository.findByAvailableTrueOrderByDisplayOrderAsc());
+	}
 
-    // PUBLIC API
-    @GetMapping("/public")
-    public ResponseEntity<List<Doctor>> getAvailableDoctors() {
-        return ResponseEntity.ok(doctorRepository.findByAvailableTrueOrderByDisplayOrderAsc());
-    }
+	@GetMapping("/admin-doctor")
+	public ResponseEntity<Doctor> getAdminDoctor() {
 
-    @GetMapping("/{id}")
-    public ResponseEntity<Doctor> getDoctor(@PathVariable Long id) {
-        return ResponseEntity.ok(doctorService.getDoctor(id));
-    }
+		return ResponseEntity.ok(doctorService.getAdminDoctor());
+	}
 
-    // ADMIN APIS
+	@GetMapping("/{id}")
+	public ResponseEntity<Doctor> getDoctor(@PathVariable Long id) {
+		return ResponseEntity.ok(doctorService.getDoctor(id));
+	}
 
-    @GetMapping("/admin/all")
-    public ResponseEntity<List<Doctor>> getAllDoctors() {
-        return ResponseEntity.ok(doctorService.getAllDoctors());
-    }
+	// ADMIN APIS
 
-    @PostMapping("/admin")
-    public ResponseEntity<Doctor> createDoctor(@RequestBody Doctor doctor) {
-        return ResponseEntity.ok(doctorService.createDoctor(doctor));
-    }
+	@GetMapping("/admin/all")
+	public ResponseEntity<List<Doctor>> getAllDoctors() {
+		return ResponseEntity.ok(doctorService.getAllDoctors());
+	}
 
-    @PutMapping("/admin/{id}")
-    public ResponseEntity<Doctor> updateDoctor(
-            @PathVariable Long id,
-            @RequestBody Doctor doctor) {
+	@PostMapping("/admin")
+	public ResponseEntity<Doctor> createDoctor(@RequestBody DoctorRequestDTO request) {
 
-        return ResponseEntity.ok(
-                doctorService.updateDoctor(id, doctor)
-        );
-    }
+		return ResponseEntity.ok(doctorService.createDoctor(request));
+	}
 
-    @DeleteMapping("/admin/{id}")
-    public ResponseEntity<Void> deleteDoctor(@PathVariable Long id) {
+	@PutMapping("/admin/{id}")
+	public ResponseEntity<Doctor> updateDoctor(@PathVariable Long id, @RequestBody DoctorRequestDTO request) {
 
-        doctorService.deleteDoctor(id);
+		return ResponseEntity.ok(doctorService.updateDoctor(id, request));
+	}
 
-        return ResponseEntity.noContent().build();
-    }
+	@DeleteMapping("/admin/{id}")
+	public ResponseEntity<Void> deleteDoctor(@PathVariable Long id) {
 
-    @PutMapping("/admin/{id}/toggle")
-    public ResponseEntity<Doctor> toggleDoctor(
-            @PathVariable Long id) {
+		doctorService.deleteDoctor(id);
 
-        return ResponseEntity.ok(
-                doctorService.toggleAvailability(id)
-        );
-    }
-    
-    
-    @PostMapping("/admin/upload")
-    public ImageUploadResponseDTO uploadDoctorImage(
-            @RequestParam("file") MultipartFile file)
-            throws IOException {
+		return ResponseEntity.noContent().build();
+	}
 
-        String uploadDir =
-                "uploads/doctors/";
+	@PutMapping("/admin/{id}/toggle")
+	public ResponseEntity<Doctor> toggleDoctor(@PathVariable Long id) {
 
-        File directory = new File(uploadDir);
+		return ResponseEntity.ok(doctorService.toggleAvailability(id));
+	}
 
-        if (!directory.exists()) {
-            directory.mkdirs();
-        }
+	@PostMapping("/admin/upload")
+	public ImageUploadResponseDTO uploadDoctorImage(@RequestParam("file") MultipartFile file) throws IOException {
 
-        String extension =
-                file.getOriginalFilename()
-                    .substring(file.getOriginalFilename().lastIndexOf("."));
+		String uploadDir = "uploads/doctors/";
 
-        String fileName =
-                UUID.randomUUID() + extension;
+		File directory = new File(uploadDir);
 
-        Path filePath =
-                Paths.get(uploadDir + fileName);
+		if (!directory.exists()) {
+			directory.mkdirs();
+		}
 
-        Files.write(filePath, file.getBytes());
+		String extension = file.getOriginalFilename().substring(file.getOriginalFilename().lastIndexOf("."));
 
-        String imageUrl =
-                "/uploads/doctors/" + fileName;
+		String fileName = UUID.randomUUID() + extension;
 
-        return new ImageUploadResponseDTO(imageUrl);
-    }
+		Path filePath = Paths.get(uploadDir + fileName);
+
+		Files.write(filePath, file.getBytes());
+
+		String imageUrl = "/uploads/doctors/" + fileName;
+
+		return new ImageUploadResponseDTO(imageUrl);
+	}
 }
