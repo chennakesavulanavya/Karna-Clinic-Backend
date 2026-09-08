@@ -17,707 +17,1109 @@ import com.karnaclinic.entity.Prescription;
 @Service
 public class EmailService {
 
-	@Value("${BREVO_API_KEY}")
-	private String brevoApiKey;
+    @Value("${BREVO_API_KEY}")
+    private String brevoApiKey;
+
+    @Value("${ADMIN_EMAIL}")
+    private String adminEmail;
+
+    /*
+     * Example:
+     * FRONTEND_URL=https://karnaclinic.com
+     *
+     * Prescription link:
+     * https://karnaclinic.com/prescription/view/87
+     */
+    @Value("${FRONTEND_URL}")
+    private String frontendUrl;
+
+
+    /*
+     * ============================================================
+     * COMMON EMAIL METHOD
+     * ============================================================
+     */
+
+    private void sendEmail(
+            String toEmail,
+            String toName,
+            String subject,
+            String htmlContent) {
+
+        /*
+         * EMAIL IS OPTIONAL FOR PATIENTS
+         *
+         * If email is null or empty, simply skip Brevo.
+         * This prevents:
+         *
+         * 400 Bad Request
+         * "email is missing"
+         */
+        if (toEmail == null || toEmail.trim().isEmpty()) {
+
+            System.out.println(
+                    "Patient email not provided. Email notification skipped."
+            );
+
+            return;
+        }
+
+        try {
+
+            RestTemplate restTemplate = new RestTemplate();
+
+            HttpHeaders headers = new HttpHeaders();
+
+            headers.setContentType(MediaType.APPLICATION_JSON);
+
+            headers.set("api-key", brevoApiKey);
+
+            Map<String, Object> body = new HashMap<>();
+
+            body.put(
+                    "sender",
+                    Map.of(
+                            "name",
+                            "Karna Clinic",
+                            "email",
+                            "sravsvr2023@gmail.com"
+                    )
+            );
+
+            body.put(
+                    "to",
+                    new Object[]{
+                            Map.of(
+                                    "email",
+                                    toEmail,
+                                    "name",
+                                    toName != null ? toName : "Patient"
+                            )
+                    }
+            );
+
+            body.put("subject", subject);
+
+            body.put("htmlContent", htmlContent);
+
+            restTemplate.postForEntity(
+                    "https://api.brevo.com/v3/smtp/email",
+                    new HttpEntity<>(body, headers),
+                    String.class
+            );
+
+            System.out.println(
+                    "Email sent successfully to: " + toEmail
+            );
+
+        } catch (Exception e) {
+
+            /*
+             * Email failure should NOT break appointment creation.
+             */
+            System.err.println(
+                    "Email sending failed for: " + toEmail
+            );
+
+            e.printStackTrace();
+        }
+    }
+
+
+    /*
+     * ============================================================
+     * APPOINTMENT CONFIRMATION EMAIL
+     * ============================================================
+     */
+
+    public void sendAppointmentConfirmation(
+            Appointment appointment) {
+
+        /*
+         * If patient didn't provide email,
+         * don't attempt to send confirmation email.
+         */
+        if (appointment.getEmail() == null
+                || appointment.getEmail().trim().isEmpty()) {
+
+            System.out.println(
+                    "No patient email provided. " +
+                    "Appointment confirmation email skipped."
+            );
+
+            return;
+        }
 
-	@Value("${ADMIN_EMAIL}")
-	private String adminEmail;
+        String html = """
 
-	@Value("${FRONTEND_URL}")
-	private String frontendUrl;
+                <div style="
+                    font-family:Arial,sans-serif;
+                    max-width:700px;
+                    margin:auto;
+                    padding:25px;
+                    border:1px solid #e5e7eb;
+                    border-radius:12px;
+                ">
 
-	private void sendEmail(String toEmail, String toName, String subject, String htmlContent) {
+                    <h2 style="color:#16a34a;">
+                        ✅ Appointment Confirmed
+                    </h2>
+
+                    <p>
+                        Hello <b>%s</b>,
+                    </p>
+
+                    <p>
+                        Thank you for booking your consultation
+                        with <b>Karna Clinic</b>.
+                    </p>
 
-		try {
+                    <hr>
 
-			RestTemplate restTemplate = new RestTemplate();
+                    <h3>Appointment Details</h3>
 
-			HttpHeaders headers = new HttpHeaders();
+                    <table style="
+                        width:100%%;
+                        border-collapse:collapse;
+                    ">
 
-			headers.setContentType(MediaType.APPLICATION_JSON);
+                        <tr>
+                            <td><b>Appointment ID</b></td>
+                            <td>%s</td>
+                        </tr>
 
-			headers.set("api-key", brevoApiKey);
+                        <tr>
+                            <td><b>Doctor</b></td>
+                            <td>%s</td>
+                        </tr>
 
-			Map<String, Object> body = new HashMap<>();
+                        <tr>
+                            <td><b>Specialization</b></td>
+                            <td>%s</td>
+                        </tr>
 
-			body.put("sender", Map.of("name", "Karna Clinic", "email", "sravsvr2023@gmail.com"));
+                        <tr>
+                            <td><b>Date</b></td>
+                            <td>%s</td>
+                        </tr>
 
-			body.put("to", new Object[] { Map.of("email", toEmail, "name", toName) });
+                        <tr>
+                            <td><b>Time</b></td>
+                            <td>%s</td>
+                        </tr>
 
-			body.put("subject", subject);
+                    </table>
 
-			body.put("htmlContent", htmlContent);
+                    <br>
 
-			restTemplate.postForEntity(
+                    <h3 style="color:#2563eb;">
+                        Online Consultation
+                    </h3>
 
-					"https://api.brevo.com/v3/smtp/email",
+                    <p>
+                        Join your consultation using the button below.
+                    </p>
 
-					new HttpEntity<>(body, headers),
+                    <a href="%s"
+                       style="
+                            display:inline-block;
+                            padding:14px 24px;
+                            background:#2563eb;
+                            color:white;
+                            text-decoration:none;
+                            border-radius:8px;
+                            font-weight:bold;
+                       ">
 
-					String.class
+                        Join Consultation
 
-			);
+                    </a>
 
-			System.out.println("Email sent successfully");
+                    <br><br>
 
-		} catch (Exception e) {
+                    <p>
+                        <b>Meeting Link:</b>
+                    </p>
 
-			e.printStackTrace();
+                    <p>
+                        <a href="%s">%s</a>
+                    </p>
 
-		}
+                    <hr>
 
-	}
+                    <h3>Important Instructions</h3>
 
-	/*
-	 * |-------------------------------------------------------------------------- |
-	 * APPOINTMENT CONFIRMATION EMAIL
-	 * |--------------------------------------------------------------------------
-	 */
+                    <ul>
 
-	public void sendAppointmentConfirmation(Appointment appointment) {
+                        <li>
+                            Join the meeting 5 minutes before
+                            your scheduled appointment.
+                        </li>
 
-		String html = """
+                        <li>
+                            Keep your Appointment ID handy.
+                        </li>
 
-				<div style="font-family:Arial,sans-serif;
-				            max-width:700px;
-				            margin:auto;
-				            padding:25px;
-				            border:1px solid #e5e7eb;
-				            border-radius:12px;">
+                        <li>
+                            Ensure your microphone and camera
+                            are working.
+                        </li>
 
-				    <h2 style="color:#16a34a;">
-				        ✅ Appointment Confirmed
-				    </h2>
+                        <li>
+                            If you are unable to join,
+                            contact Karna Clinic.
+                        </li>
 
-				    <p>
-				        Hello <b>%s</b>,
-				    </p>
+                    </ul>
 
-				    <p>
-				        Thank you for booking your consultation with
-				        <b>Karna Clinic</b>.
-				    </p>
+                    <br>
 
-				    <hr>
+                    <p>
+                        Thank you,<br>
+                        <b>Karna Clinic</b>
+                    </p>
 
-				    <h3>Appointment Details</h3>
+                </div>
 
-				    <table style="width:100%%;border-collapse:collapse;">
+                """.formatted(
 
-				        <tr>
-				            <td><b>Appointment ID</b></td>
-				            <td>%s</td>
-				        </tr>
+                appointment.getFullName(),
 
-				        <tr>
-				            <td><b>Doctor</b></td>
-				            <td>%s</td>
-				        </tr>
+                appointment.getAppointmentId(),
 
-				        <tr>
-				            <td><b>Specialization</b></td>
-				            <td>%s</td>
-				        </tr>
+                appointment.getDoctorName(),
 
-				        <tr>
-				            <td><b>Date</b></td>
-				            <td>%s</td>
-				        </tr>
+                appointment.getSpecialization(),
 
-				        <tr>
-				            <td><b>Time</b></td>
-				            <td>%s</td>
-				        </tr>
+                appointment.getAppointmentDate(),
 
-				    </table>
+                appointment.getSlot(),
 
-				    <br>
+                appointment.getMeetingLink(),
 
-				    <h3 style="color:#2563eb;">
-				        Online Consultation Link
-				    </h3>
+                appointment.getMeetingLink(),
 
-				    <p>
-				        Join your consultation using the button below.
-				    </p>
+                appointment.getMeetingLink()
+        );
 
-				    <a href="%s"
-				       style="
-				            display:inline-block;
-				            padding:14px 24px;
-				            background:#2563eb;
-				            color:white;
-				            text-decoration:none;
-				            border-radius:8px;
-				            font-weight:bold;">
 
-				        Join Consultation
+        sendEmail(
+                appointment.getEmail(),
+                appointment.getFullName(),
+                "Appointment Confirmed - Karna Clinic",
+                html
+        );
+    }
 
-				    </a>
 
-				    <br><br>
+    /*
+     * ============================================================
+     * ADMIN NEW APPOINTMENT EMAIL
+     * ============================================================
+     */
 
-				    <p>
-				        Meeting Link:
-				    </p>
+    public void sendAdminNotification(
+            Appointment appointment) {
 
-				    <p>
-				        <a href="%s">%s</a>
-				    </p>
+        String patientEmail =
+                appointment.getEmail();
 
-				    <hr>
+        /*
+         * Show readable value when patient
+         * didn't provide email.
+         */
+        if (patientEmail == null
+                || patientEmail.trim().isEmpty()) {
 
-				    <h3>Important Instructions</h3>
+            patientEmail = "Not provided";
+        }
 
-				    <ul>
+        String html = """
 
-				        <li>Join the meeting 5 minutes before your appointment.</li>
+                <div style="
+                    font-family:Arial,sans-serif;
+                    max-width:700px;
+                    margin:auto;
+                    padding:25px;
+                    border:1px solid #e5e7eb;
+                    border-radius:12px;
+                ">
 
-				        <li>Keep your Appointment ID handy.</li>
+                    <h2 style="color:#16a34a;">
+                        📅 New Appointment Booked
+                    </h2>
 
-				        <li>Ensure your microphone and camera are working.</li>
+                    <hr>
 
-				        <li>If you are unable to join, contact Karna Clinic.</li>
+                    <p>
+                        <b>Patient:</b> %s
+                    </p>
 
-				    </ul>
+                    <p>
+                        <b>Doctor:</b> %s
+                    </p>
 
-				    <br>
+                    <p>
+                        <b>Specialization:</b> %s
+                    </p>
 
-				    <p>
-				        Thank you,
-				        <br>
-				        <b>Karna Clinic</b>
-				    </p>
+                    <p>
+                        <b>Date:</b> %s
+                    </p>
 
-				</div>
+                    <p>
+                        <b>Time:</b> %s
+                    </p>
 
-				""".formatted(
+                    <p>
+                        <b>Phone:</b> %s
+                    </p>
 
-				appointment.getFullName(),
+                    <p>
+                        <b>Email:</b> %s
+                    </p>
 
-				appointment.getAppointmentId(),
+                    <p>
+                        <b>Appointment ID:</b> %s
+                    </p>
 
-				appointment.getDoctorName(),
+                    <p>
+                        <b>Meeting Link:</b>
+                    </p>
 
-				appointment.getSpecialization(),
+                    <a href="%s">%s</a>
 
-				appointment.getAppointmentDate(),
+                    <br><br>
 
-				appointment.getSlot(),
+                    <p>
+                        Please be available 5 minutes before
+                        the scheduled consultation.
+                    </p>
 
-				appointment.getMeetingLink(),
+                    <hr>
 
-				appointment.getMeetingLink(),
+                    <p>
+                        <b>Karna Clinic Admin</b>
+                    </p>
 
-				appointment.getMeetingLink()
+                </div>
 
-		);
+                """.formatted(
 
-		sendEmail(
+                appointment.getFullName(),
 
-				appointment.getEmail(),
+                appointment.getDoctorName(),
 
-				appointment.getFullName(),
+                appointment.getSpecialization(),
 
-				"Appointment Confirmed - Karna Clinic",
+                appointment.getAppointmentDate(),
 
-				html
+                appointment.getSlot(),
 
-		);
+                appointment.getPhone(),
 
-	}
+                patientEmail,
 
-	/*
-	 * |-------------------------------------------------------------------------- |
-	 * ADMIN NEW APPOINTMENT EMAIL
-	 * |--------------------------------------------------------------------------
-	 */
+                appointment.getAppointmentId(),
 
-	public void sendAdminNotification(Appointment appointment) {
+                appointment.getMeetingLink(),
 
-		String html = """
+                appointment.getMeetingLink()
+        );
 
-				<h2>📅 New Appointment Booked</h2>
 
-				<hr>
+        /*
+         * Admin email is required.
+         */
+        sendEmail(
+                adminEmail,
+                "Karna Clinic Admin",
+                "New Appointment Booked",
+                html
+        );
+    }
 
-				<p><b>Patient :</b> %s</p>
 
-				<p><b>Doctor :</b> %s</p>
+    /*
+     * ============================================================
+     * PRESCRIPTION EMAIL
+     * ============================================================
+     */
 
-				<p><b>Date :</b> %s</p>
+    public void sendPrescriptionEmail(
+            Prescription prescription) {
 
-				<p><b>Time :</b> %s</p>
+        /*
+         * Patient email is optional.
+         */
+        if (prescription.getPatientEmail() == null
+                || prescription.getPatientEmail().trim().isEmpty()) {
 
-				<p><b>Phone :</b> %s</p>
+            System.out.println(
+                    "No patient email provided. " +
+                    "Prescription email skipped."
+            );
 
-				<p><b>Email :</b> %s</p>
+            return;
+        }
 
-				<p><b>Appointment ID :</b> %s</p>
+        /*
+         * IMPORTANT:
+         *
+         * This uses the actual Karna Clinic domain.
+         *
+         * Example:
+         *
+         * https://karnaclinic.com/prescription/view/87
+         *
+         * Make sure FRONTEND_URL is:
+         *
+         * https://karnaclinic.com
+         */
+        String prescriptionLink =
+                frontendUrl
+                + "/prescription/view/"
+                + prescription.getAppointmentId();
 
-				<p><b>Meeting Link :</b></p>
 
-				<a href="%s">%s</a>
+        String html = """
 
-				<br><br>
+                <div style="
+                    font-family:Arial,sans-serif;
+                    max-width:700px;
+                    margin:auto;
+                    padding:25px;
+                    border:1px solid #e5e7eb;
+                    border-radius:12px;
+                ">
 
-				Please be available 5 minutes before the consultation.
+                    <h2 style="color:#16a34a;">
+                        📄 Your Prescription is Ready
+                    </h2>
 
-				""".formatted(
+                    <p>
+                        Hello <b>%s</b>,
+                    </p>
 
-				appointment.getFullName(),
+                    <p>
+                        Your doctor has completed your consultation
+                        and your prescription is now available.
+                    </p>
 
-				appointment.getDoctorName(),
+                    <p>
+                        <b>Appointment ID:</b> %s
+                    </p>
 
-				appointment.getAppointmentDate(),
+                    <br>
 
-				appointment.getSlot(),
+                    <a href="%s"
+                       style="
+                            display:inline-block;
+                            padding:12px 20px;
+                            background:#2563eb;
+                            color:white;
+                            border-radius:8px;
+                            text-decoration:none;
+                            font-weight:bold;
+                       ">
 
-				appointment.getPhone(),
+                        View Prescription
 
-				appointment.getEmail(),
+                    </a>
 
-				appointment.getAppointmentId(),
+                    <br><br>
 
-				appointment.getMeetingLink(),
+                    <p>
+                        Or copy and open this link:
+                    </p>
 
-				appointment.getMeetingLink()
+                    <p>
+                        <a href="%s">%s</a>
+                    </p>
 
-		);
+                    <br>
 
-		sendEmail(
+                    <p>
+                        Please keep this prescription
+                        for your medical records.
+                    </p>
 
-				adminEmail,
+                    <hr>
 
-				"Karna Clinic Admin",
+                    <p>
+                        Thank you,<br>
+                        <b>Karna Clinic</b>
+                    </p>
 
-				"New Appointment Booked",
+                </div>
 
-				html
+                """.formatted(
 
-		);
+                prescription.getPatientName(),
 
-	}
+                prescription.getAppointmentId(),
 
-	/*
-	 * |-------------------------------------------------------------------------- |
-	 * PRESCRIPTION EMAIL
-	 * |--------------------------------------------------------------------------
-	 */
+                prescriptionLink,
 
-	public void sendPrescriptionEmail(Prescription prescription) {
+                prescriptionLink,
 
-		String prescriptionLink = frontendUrl + "/prescription/view/" + prescription.getAppointmentId();
+                prescriptionLink
+        );
 
-		String html = """
 
+        sendEmail(
+                prescription.getPatientEmail(),
+                prescription.getPatientName(),
+                "Your Karna Clinic Prescription",
+                html
+        );
+    }
 
-				<h2 style="color:#16a34a">
-				Your Prescription is Ready
-				</h2>
 
+    /*
+     * ============================================================
+     * PRESCRIPTION EMAIL WITH PDF
+     * ============================================================
+     */
 
-				<p>Hello <b>%s</b></p>
+    public void sendPrescriptionEmailWithPdf(
+            String email,
+            String patientName,
+            String appointmentId,
+            byte[] pdf) {
 
+        /*
+         * Patient email is optional.
+         */
+        if (email == null || email.trim().isEmpty()) {
 
-				<p>
-				Your doctor has completed your consultation.
-				</p>
+            System.out.println(
+                    "No patient email provided. " +
+                    "Prescription PDF email skipped."
+            );
 
+            return;
+        }
 
-				<p>
-				Appointment ID : <b>%s</b>
-				</p>
+        String prescriptionLink =
+                frontendUrl
+                + "/prescription/view/"
+                + appointmentId;
 
 
-				<a href="%s"
-				style="
-				background:#2563eb;
-				color:white;
-				padding:12px 20px;
-				border-radius:8px;
-				text-decoration:none;">
+        String encoded =
+                Base64.getEncoder()
+                        .encodeToString(pdf);
 
 
-				View Prescription
+        Object attachment = Map.of(
 
+                "name",
+                "Karna-Clinic-Prescription.pdf",
 
-				</a>
+                "content",
+                encoded
 
+        );
 
-				<br><br>
 
+        String html = """
 
-				<p>
-				Thank you,<br>
-				<b>Karna Clinic</b>
-				</p>
+                <div style="
+                    font-family:Arial,sans-serif;
+                    max-width:700px;
+                    margin:auto;
+                    padding:25px;
+                    border:1px solid #e5e7eb;
+                    border-radius:12px;
+                ">
 
+                    <h2 style="color:#16a34a;">
+                        📄 Your Prescription is Ready
+                    </h2>
 
+                    <p>
+                        Hello <b>%s</b>,
+                    </p>
 
-				""".formatted(
+                    <p>
+                        Your prescription from
+                        <b>Karna Clinic</b> is ready.
+                    </p>
 
-				prescription.getPatientName(),
+                    <p>
+                        <b>Appointment ID:</b> %s
+                    </p>
 
-				prescription.getAppointmentId(),
+                    <br>
 
-				prescriptionLink
+                    <a href="%s"
+                       style="
+                            display:inline-block;
+                            padding:12px 20px;
+                            background:#2563eb;
+                            color:white;
+                            border-radius:8px;
+                            text-decoration:none;
+                            font-weight:bold;
+                       ">
 
-		);
+                        View Prescription
 
-		sendEmail(
+                    </a>
 
-				prescription.getPatientEmail(),
+                    <br><br>
 
-				prescription.getPatientName(),
+                    <p>
+                        Your prescription PDF is also
+                        attached to this email.
+                    </p>
 
-				"Your Karna Clinic Prescription",
+                    <p>
+                        Please keep it for your records.
+                    </p>
 
-				html
+                    <hr>
 
-		);
+                    <p>
+                        Thank you,<br>
+                        <b>Karna Clinic</b>
+                    </p>
 
-	}
+                </div>
 
-	public void sendPrescriptionEmailWithPdf(String email, String patientName, String appointmentId, byte[] pdf) {
+                """.formatted(
 
-		String prescriptionLink = frontendUrl + "/prescription/view/" + appointmentId;
+                patientName,
 
-		String encoded = Base64.getEncoder().encodeToString(pdf);
+                appointmentId,
 
-		Object attachment = Map.of(
+                prescriptionLink
+        );
 
-				"name", "Karna-Clinic-Prescription.pdf",
 
-				"content", encoded
+        sendEmailWithAttachment(
 
-		);
+                email,
 
-		String html = """
+                patientName,
 
-				<h2>Your Prescription is Ready</h2>
+                "Your Karna Clinic Prescription",
 
+                html,
 
-				<p>Hello <b>%s</b></p>
+                attachment
+        );
+    }
 
 
-				<p>
-				Appointment ID : %s
-				</p>
+    /*
+     * ============================================================
+     * SEND EMAIL WITH ATTACHMENT
+     * ============================================================
+     */
 
+    private void sendEmailWithAttachment(
+            String email,
+            String name,
+            String subject,
+            String html,
+            Object attachment) {
 
-				<a href="%s">
-				View Prescription
-				</a>
+        /*
+         * Optional email handling.
+         */
+        if (email == null || email.trim().isEmpty()) {
 
+            System.out.println(
+                    "Email not provided. " +
+                    "Email with attachment skipped."
+            );
 
-				""".formatted(
+            return;
+        }
 
-				patientName,
+        try {
 
-				appointmentId,
+            RestTemplate restTemplate =
+                    new RestTemplate();
 
-				prescriptionLink
 
-		);
+            HttpHeaders headers =
+                    new HttpHeaders();
 
-		sendEmailWithAttachment(
+            headers.setContentType(
+                    MediaType.APPLICATION_JSON
+            );
 
-				email,
+            headers.set(
+                    "api-key",
+                    brevoApiKey
+            );
 
-				patientName,
 
-				"Your Karna Clinic Prescription",
+            Map<String, Object> body =
+                    new HashMap<>();
 
-				html,
 
-				attachment
+            body.put(
+                    "sender",
+                    Map.of(
+                            "name",
+                            "Karna Clinic",
+                            "email",
+                            "sravsvr2023@gmail.com"
+                    )
+            );
 
-		);
 
-	}
+            body.put(
+                    "to",
+                    new Object[]{
+                            Map.of(
+                                    "email",
+                                    email,
+                                    "name",
+                                    name != null
+                                            ? name
+                                            : "Patient"
+                            )
+                    }
+            );
 
-	private void sendEmailWithAttachment(String email, String name, String subject, String html, Object attachment) {
 
-		try {
+            body.put(
+                    "subject",
+                    subject
+            );
 
-			RestTemplate restTemplate = new RestTemplate();
 
-			HttpHeaders headers = new HttpHeaders();
+            body.put(
+                    "htmlContent",
+                    html
+            );
 
-			headers.setContentType(MediaType.APPLICATION_JSON);
 
-			headers.set("api-key", brevoApiKey);
+            body.put(
+                    "attachment",
+                    new Object[]{
+                            attachment
+                    }
+            );
 
-			Map<String, Object> body = new HashMap<>();
 
-			body.put("sender", Map.of("name", "Karna Clinic", "email", "sravsvr2023@gmail.com"));
+            restTemplate.postForEntity(
 
-			body.put("to", new Object[] { Map.of("email", email, "name", name) });
+                    "https://api.brevo.com/v3/smtp/email",
 
-			body.put("subject", subject);
+                    new HttpEntity<>(
+                            body,
+                            headers
+                    ),
 
-			body.put("htmlContent", html);
+                    String.class
+            );
 
-			body.put("attachment", new Object[] { attachment });
 
-			restTemplate.postForEntity(
+            System.out.println(
+                    "Prescription PDF email sent successfully to: "
+                    + email
+            );
 
-					"https://api.brevo.com/v3/smtp/email",
 
-					new HttpEntity<>(body, headers),
+        } catch (Exception e) {
 
-					String.class
+            System.err.println(
+                    "Prescription PDF email failed for: "
+                    + email
+            );
 
-			);
+            e.printStackTrace();
+        }
+    }
 
-		} catch (Exception e) {
 
-			e.printStackTrace();
+    /*
+     * ============================================================
+     * PATIENT APPOINTMENT REMINDER EMAIL
+     * ============================================================
+     */
 
-		}
+    public void sendAppointmentReminder(
+            Appointment appointment) {
 
-	}
-	
-	/*
-	 * ============================================================
-	 * PATIENT APPOINTMENT REMINDER EMAIL
-	 * ============================================================
-	 */
-	public void sendAppointmentReminder(Appointment appointment) {
+        /*
+         * Email is optional.
+         */
+        if (appointment.getEmail() == null
+                || appointment.getEmail().trim().isEmpty()) {
 
-	    String html = """
+            System.out.println(
+                    "No patient email provided. " +
+                    "Appointment reminder email skipped."
+            );
 
-	            <div style="
-	                font-family:Arial,sans-serif;
-	                max-width:700px;
-	                margin:auto;
-	                padding:25px;
-	                border:1px solid #e5e7eb;
-	                border-radius:12px;
-	            ">
+            return;
+        }
 
-	                <h2 style="color:#f59e0b;">
-	                    ⏰ Appointment Reminder
-	                </h2>
 
-	                <p>
-	                    Hello <b>%s</b>,
-	                </p>
+        String html = """
 
-	                <p>
-	                    This is a reminder for your upcoming
-	                    consultation with <b>Karna Clinic</b>.
-	                </p>
+                <div style="
+                    font-family:Arial,sans-serif;
+                    max-width:700px;
+                    margin:auto;
+                    padding:25px;
+                    border:1px solid #e5e7eb;
+                    border-radius:12px;
+                ">
 
-	                <hr>
+                    <h2 style="color:#f59e0b;">
+                        ⏰ Appointment Reminder
+                    </h2>
 
-	                <h3>Appointment Details</h3>
+                    <p>
+                        Hello <b>%s</b>,
+                    </p>
 
-	                <p>
-	                    <b>Appointment ID:</b> %s
-	                </p>
+                    <p>
+                        This is a reminder for your upcoming
+                        consultation with <b>Karna Clinic</b>.
+                    </p>
 
-	                <p>
-	                    <b>Doctor:</b> %s
-	                </p>
+                    <hr>
 
-	                <p>
-	                    <b>Specialization:</b> %s
-	                </p>
+                    <h3>Appointment Details</h3>
 
-	                <p>
-	                    <b>Date:</b> %s
-	                </p>
+                    <p>
+                        <b>Appointment ID:</b> %s
+                    </p>
 
-	                <p>
-	                    <b>Time:</b> %s
-	                </p>
+                    <p>
+                        <b>Doctor:</b> %s
+                    </p>
 
-	                <br>
+                    <p>
+                        <b>Specialization:</b> %s
+                    </p>
 
-	                <a href="%s"
-	                   style="
-	                       display:inline-block;
-	                       padding:14px 24px;
-	                       background:#2563eb;
-	                       color:white;
-	                       text-decoration:none;
-	                       border-radius:8px;
-	                       font-weight:bold;
-	                   ">
+                    <p>
+                        <b>Date:</b> %s
+                    </p>
 
-	                    Join Consultation
+                    <p>
+                        <b>Time:</b> %s
+                    </p>
 
-	                </a>
+                    <br>
 
-	                <br><br>
+                    <a href="%s"
+                       style="
+                           display:inline-block;
+                           padding:14px 24px;
+                           background:#2563eb;
+                           color:white;
+                           text-decoration:none;
+                           border-radius:8px;
+                           font-weight:bold;
+                       ">
 
-	                <p>
-	                    Please join the consultation
-	                    <b>5 minutes before your scheduled appointment.</b>
-	                </p>
+                        Join Consultation
 
-	                <p>
-	                    Meeting Link:
-	                    <br>
-	                    <a href="%s">%s</a>
-	                </p>
+                    </a>
 
-	                <hr>
+                    <br><br>
 
-	                <p>
-	                    Thank you,<br>
-	                    <b>Karna Clinic</b>
-	                </p>
+                    <p>
+                        Please join the consultation
+                        <b>
+                            5 minutes before your scheduled appointment.
+                        </b>
+                    </p>
 
-	            </div>
+                    <p>
+                        <b>Meeting Link:</b>
+                        <br>
+                        <a href="%s">%s</a>
+                    </p>
 
-	            """.formatted(
+                    <hr>
 
-	            appointment.getFullName(),
+                    <p>
+                        Thank you,<br>
+                        <b>Karna Clinic</b>
+                    </p>
 
-	            appointment.getAppointmentId(),
+                </div>
 
-	            appointment.getDoctorName(),
+                """.formatted(
 
-	            appointment.getSpecialization(),
+                appointment.getFullName(),
 
-	            appointment.getAppointmentDate(),
+                appointment.getAppointmentId(),
 
-	            appointment.getSlot(),
+                appointment.getDoctorName(),
 
-	            appointment.getMeetingLink(),
+                appointment.getSpecialization(),
 
-	            appointment.getMeetingLink(),
+                appointment.getAppointmentDate(),
 
-	            appointment.getMeetingLink()
-	    );
+                appointment.getSlot(),
 
-	    sendEmail(
+                appointment.getMeetingLink(),
 
-	            appointment.getEmail(),
+                appointment.getMeetingLink(),
 
-	            appointment.getFullName(),
+                appointment.getMeetingLink()
+        );
 
-	            "⏰ Appointment Reminder - Karna Clinic",
 
-	            html
+        sendEmail(
 
-	    );
-	}
+                appointment.getEmail(),
 
+                appointment.getFullName(),
 
-	/*
-	 * ============================================================
-	 * ADMIN APPOINTMENT REMINDER EMAIL
-	 * ============================================================
-	 */
-	public void sendAdminAppointmentReminder(Appointment appointment) {
+                "⏰ Appointment Reminder - Karna Clinic",
 
-	    String html = """
+                html
+        );
+    }
 
-	            <div style="
-	                font-family:Arial,sans-serif;
-	                max-width:700px;
-	                margin:auto;
-	                padding:25px;
-	                border:1px solid #e5e7eb;
-	                border-radius:12px;
-	            ">
 
-	                <h2 style="color:#f59e0b;">
-	                    ⏰ Upcoming Appointment Reminder
-	                </h2>
+    /*
+     * ============================================================
+     * ADMIN APPOINTMENT REMINDER EMAIL
+     * ============================================================
+     */
 
-	                <p>
-	                    An appointment is scheduled in approximately
-	                    <b>30 minutes</b>.
-	                </p>
+    public void sendAdminAppointmentReminder(
+            Appointment appointment) {
 
-	                <hr>
+        String patientEmail =
+                appointment.getEmail();
 
-	                <p>
-	                    <b>Patient:</b> %s
-	                </p>
 
-	                <p>
-	                    <b>Phone:</b> %s
-	                </p>
+        if (patientEmail == null
+                || patientEmail.trim().isEmpty()) {
 
-	                <p>
-	                    <b>Email:</b> %s
-	                </p>
+            patientEmail = "Not provided";
+        }
 
-	                <p>
-	                    <b>Doctor:</b> %s
-	                </p>
 
-	                <p>
-	                    <b>Date:</b> %s
-	                </p>
+        String html = """
 
-	                <p>
-	                    <b>Time:</b> %s
-	                </p>
+                <div style="
+                    font-family:Arial,sans-serif;
+                    max-width:700px;
+                    margin:auto;
+                    padding:25px;
+                    border:1px solid #e5e7eb;
+                    border-radius:12px;
+                ">
 
-	                <p>
-	                    <b>Appointment ID:</b> %s
-	                </p>
+                    <h2 style="color:#f59e0b;">
+                        ⏰ Upcoming Appointment Reminder
+                    </h2>
 
-	                <p>
-	                    <b>Meeting Link:</b>
-	                </p>
+                    <p>
+                        An appointment is scheduled in approximately
+                        <b>30 minutes</b>.
+                    </p>
 
-	                <a href="%s">%s</a>
+                    <hr>
 
-	                <br><br>
+                    <p>
+                        <b>Patient:</b> %s
+                    </p>
 
-	                <p>
-	                    Please be available 5 minutes before
-	                    the scheduled consultation.
-	                </p>
+                    <p>
+                        <b>Phone:</b> %s
+                    </p>
 
-	                <hr>
+                    <p>
+                        <b>Email:</b> %s
+                    </p>
 
-	                <p>
-	                    <b>Karna Clinic Admin</b>
-	                </p>
+                    <p>
+                        <b>Doctor:</b> %s
+                    </p>
 
-	            </div>
+                    <p>
+                        <b>Specialization:</b> %s
+                    </p>
 
-	            """.formatted(
+                    <p>
+                        <b>Date:</b> %s
+                    </p>
 
-	            appointment.getFullName(),
+                    <p>
+                        <b>Time:</b> %s
+                    </p>
 
-	            appointment.getPhone(),
+                    <p>
+                        <b>Appointment ID:</b> %s
+                    </p>
 
-	            appointment.getEmail(),
+                    <p>
+                        <b>Meeting Link:</b>
+                    </p>
 
-	            appointment.getDoctorName(),
+                    <a href="%s">%s</a>
 
-	            appointment.getAppointmentDate(),
+                    <br><br>
 
-	            appointment.getSlot(),
+                    <p>
+                        Please be available 5 minutes before
+                        the scheduled consultation.
+                    </p>
 
-	            appointment.getAppointmentId(),
+                    <hr>
 
-	            appointment.getMeetingLink(),
+                    <p>
+                        <b>Karna Clinic Admin</b>
+                    </p>
 
-	            appointment.getMeetingLink()
-	    );
+                </div>
 
-	    sendEmail(
+                """.formatted(
 
-	            adminEmail,
+                appointment.getFullName(),
 
-	            "Karna Clinic Admin",
+                appointment.getPhone(),
 
-	            "⏰ Upcoming Appointment Reminder",
+                patientEmail,
 
-	            html
+                appointment.getDoctorName(),
 
-	    );
-	}
+                appointment.getSpecialization(),
+
+                appointment.getAppointmentDate(),
+
+                appointment.getSlot(),
+
+                appointment.getAppointmentId(),
+
+                appointment.getMeetingLink(),
+
+                appointment.getMeetingLink()
+        );
+
+
+        /*
+         * Admin email should still be sent even if
+         * patient's email is empty.
+         */
+        sendEmail(
+
+                adminEmail,
+
+                "Karna Clinic Admin",
+
+                "⏰ Upcoming Appointment Reminder",
+
+                html
+        );
+    }
 
 }
