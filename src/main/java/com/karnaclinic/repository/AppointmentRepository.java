@@ -8,11 +8,17 @@ import java.util.Optional;
 
 import com.karnaclinic.entity.Appointment;
 
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
+
 public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
 
 	Optional<Appointment> findByIdAndDoctorId(Long id, Long doctorId);
 	
 	Optional<Appointment> findByAppointmentId(String appointmentId);
+	
+	Optional<Appointment> findByRazorpayOrderId(String razorpayOrderId);
 
 	Long countByStatus(String status);
 
@@ -31,6 +37,22 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
 			AND status='BOOKED'
 			""", nativeQuery = true)
 	List<Appointment> findTodayAppointments();
+	
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT a FROM Appointment a WHERE a.id = :id")
+	Optional<Appointment> findByIdForUpdate(
+	        @Param("id") Long id
+	);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+	        SELECT a
+	        FROM Appointment a
+	        WHERE a.razorpayOrderId = :razorpayOrderId
+	        """)
+	Optional<Appointment> findByRazorpayOrderIdForUpdate(
+	        @Param("razorpayOrderId") String razorpayOrderId
+	);
 
 	/*
 	 * |-------------------------------------------------------------------------- |

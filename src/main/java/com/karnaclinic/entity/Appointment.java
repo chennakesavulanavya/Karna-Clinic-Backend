@@ -56,24 +56,26 @@ public class Appointment {
     private Integer paymentAmount;
 
     private String paymentId;
-    
+
+    @Column(name = "razorpay_order_id")
+    private String razorpayOrderId;
+
     private Long doctorId;
-    
+
     @Column(name = "doctor_name")
     private String doctorName;
-    
+
     @Column(name = "specialization")
     private String specialization;
-    
+
     @Column(columnDefinition = "TEXT")
     private String medicalReports;
-    
+
     @Column(name = "consultant_type")
     private String consultantType;
-    
+
     @Column(name = "meeting_link")
     private String meetingLink;
-
 
     @Column(name = "google_event_id")
     private String googleEventId;
@@ -90,7 +92,7 @@ public class Appointment {
      * Booking Timestamp
      */
     private LocalDateTime bookedAt;
-    
+
     /**
      * Appointment Reminder
      *

@@ -12,4 +12,6 @@ public class PaymentOrderRequestDTO {
     private String customerEmail;
 
     private String customerPhone;
+    
+    private String appointmentId;
 }
