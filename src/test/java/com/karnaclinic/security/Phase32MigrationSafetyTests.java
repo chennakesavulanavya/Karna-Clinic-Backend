@@ -89,7 +89,8 @@ class Phase32MigrationSafetyTests {
 
         Method repoMethod = AppointmentRepository.class.getMethod("findReadyWithUnsentNotifications", java.time.LocalDateTime.class);
         Query query = repoMethod.getAnnotation(Query.class);
-        assertTrue(query.value().contains("a.status NOT IN ('CANCELLED', 'COMPLETED')"));
+        assertTrue(query.nativeQuery());
+        assertTrue(query.value().contains("status NOT IN ('CANCELLED', 'COMPLETED')"));
     }
 
     @Test

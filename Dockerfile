@@ -23,4 +23,6 @@ EXPOSE 8080
 # Production container defaults to active profile "prod" and strict startup secret validation
 # so missing, weak, or reused cryptographic keys fail startup cleanly (P26BR-HIGH-01).
 # Use exec so java becomes PID 1 and receives SIGTERM directly for graceful shutdown (Phase 2.7.4).
-ENTRYPOINT ["sh","-c","exec java -Dspring.profiles.active=${SPRING_PROFILES_ACTIVE:-prod} -Dtoken.secrets.strict-validation=${TOKEN_SECRETS_STRICT_VALIDATION:-true} -jar /app/app.jar"]
+# Tune JVM memory for Render Free (512 MB RAM, 0.1 CPU): default MaxRAMPercentage=25% leaves
+# only ~128 MB heap, which causes OutOfMemoryError during Hibernate/Spring startup.
+ENTRYPOINT ["sh","-c","exec java -XX:+UseSerialGC -Xms64m -XX:MaxRAMPercentage=65.0 -XX:MaxMetaspaceSize=128m -Dspring.profiles.active=${SPRING_PROFILES_ACTIVE:-prod} -Dtoken.secrets.strict-validation=${TOKEN_SECRETS_STRICT_VALIDATION:-true} -jar /app/app.jar"]
