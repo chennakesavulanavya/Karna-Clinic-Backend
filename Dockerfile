@@ -1,16 +1,17 @@
-# Build stage: use the exact Maven version already pinned by the project wrapper.
+# Multi-stage Docker build (eliminates runtime Maven Wrapper download from Maven Central)
+# Build stage uses exact official Maven 3.9.15 + Eclipse Temurin 17 matching .mvn/wrapper/maven-wrapper.properties.
 FROM maven:3.9.15-eclipse-temurin-17 AS build
 
 WORKDIR /app
 
-# Cache dependency resolution separately from application source changes.
-COPY pom.xml .
+# Copy POM first so Maven dependencies are cached independently of application source changes.
+COPY pom.xml ./
 RUN mvn -B -DskipTests dependency:go-offline
 
 COPY src ./src
 RUN mvn -B clean package -DskipTests
 
-# Runtime stage: keep the existing Java 17 runtime behavior without build tools.
+# Lean runtime stage containing only Java 17 JRE and the packaged Spring Boot executable JAR.
 FROM eclipse-temurin:17-jre
 
 WORKDIR /app
@@ -19,5 +20,7 @@ COPY --from=build /app/target/*.jar app.jar
 
 EXPOSE 8080
 
-# Preserve the existing production startup behavior.
-ENTRYPOINT ["sh","-c","java -jar app.jar"]
+# Production container defaults to active profile "prod" and strict startup secret validation
+# so missing, weak, or reused cryptographic keys fail startup cleanly (P26BR-HIGH-01).
+# Use exec so java becomes PID 1 and receives SIGTERM directly for graceful shutdown (Phase 2.7.4).
+ENTRYPOINT ["sh","-c","exec java -Dspring.profiles.active=${SPRING_PROFILES_ACTIVE:-prod} -Dtoken.secrets.strict-validation=${TOKEN_SECRETS_STRICT_VALIDATION:-true} -jar /app/app.jar"]

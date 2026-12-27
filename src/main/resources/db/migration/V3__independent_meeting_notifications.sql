@@ -1,0 +1,55 @@
+-- =============================================================================
+-- Karna Clinic — Independent Meeting Notification Delivery Flags (Reference)
+-- =============================================================================
+-- IMPORTANT:
+--   1. DO NOT run against production without explicit client approval and a
+--      verified Supabase database backup.
+--   2. Safe & idempotent (ADD COLUMN IF NOT EXISTS). Adds independent flags so
+--      Brevo email and Meta WhatsApp Cloud API track and retry separately without
+--      one successful channel masking a failure in the other (GM-CR-04).
+-- =============================================================================
+
+ALTER TABLE public.appointments
+    ADD COLUMN IF NOT EXISTS email_meeting_link_sent BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS whatsapp_meeting_link_sent BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- =============================================================================
+-- PRECONDITIONS & AMBIGUITY NOTICE (Phase 3.2):
+--   - Prerequisite: V2__google_meet_alignment.sql MUST already be applied.
+--   - Fresh empty staging DB: No historical rows exist; apply V3, then V4.
+--   - Existing / cloned DB — LEGACY COMBINED FLAG AMBIGUITY:
+--     The legacy column meeting_link_sent is a single combined boolean with NO
+--     per-channel history. When meeting_link_sent = TRUE, the database CANNOT
+--     distinguish whether BOTH email and WhatsApp succeeded or only ONE did.
+--     Therefore, DO NOT silently assume both channels succeeded in production.
+--     The clinic operator must explicitly approve ONE policy below AFTER V3's
+--     ALTER TABLE and STRICTLY BEFORE V4__bounded_meeting_notification_retries.sql:
+--
+--     Read-only pre-check (run first on cloned/existing DB):
+--       SELECT COUNT(*) AS legacy_notified_needing_policy_decision
+--         FROM public.appointments
+--        WHERE meeting_link_sent = TRUE
+--          AND (email_meeting_link_sent = FALSE
+--               OR whatsapp_meeting_link_sent = FALSE);
+--
+--     POLICY A — SUPPRESS POSSIBLE DUPLICATES (operator-approved SQL):
+--       Treats both channels as previously sent. Prevents duplicate emails or
+--       WhatsApp alerts to past patients; accepts that a historically failed
+--       single channel will NOT be automatically retried for those legacy rows.
+--       -- BEGIN;
+--       -- UPDATE public.appointments
+--       --    SET email_meeting_link_sent = TRUE,
+--       --        whatsapp_meeting_link_sent = TRUE
+--       --  WHERE meeting_link_sent = TRUE
+--       --    AND (email_meeting_link_sent = FALSE
+--       --         OR whatsapp_meeting_link_sent = FALSE);
+--       -- COMMIT;
+--
+--     POLICY B — PERMIT RETRIES (accept possible duplicate delivery):
+--       Do NOT run the Policy A UPDATE. Both new flags remain FALSE, so V4
+--       leaves non-cancelled, non-completed READY rows eligible for retry.
+--       Guarantees any historically missed channel is delivered; accepts that
+--       an already-succeeded channel may be sent once more.
+--
+--   - Neither policy is pre-selected or executed automatically by this script.
+-- =============================================================================
