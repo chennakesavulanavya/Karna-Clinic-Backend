@@ -71,17 +71,21 @@ public class MeetingController {
                 appointment.getMeetingLink()));
     }
 
-    /** Safely retries Google Meet creation — restricted strictly to authenticated admins. */
+    /** Safely retries Google Meet creation (including FAILED_PERMANENT recovery) — strictly ROLE_ADMIN. */
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/{id}/meeting/retry")
-    public ResponseEntity<MeetingAccessResponseDTO> retryMeeting(@PathVariable Long id) {
-        Appointment updated = meetingService.provisionMeetingForAppointment(id);
-        String safeLink = meetingAccessService.hasJoinableMeeting(updated) ? updated.getMeetingLink() : null;
-        return ResponseEntity.ok(new MeetingAccessResponseDTO(
-                updated.getAppointmentId(),
-                updated.getMeetingProvider(),
-                updated.getMeetingStatus(),
-                safeLink));
+    public ResponseEntity<?> retryMeeting(@PathVariable Long id) {
+        try {
+            Appointment updated = meetingService.retryMeetingByAdmin(id);
+            String safeLink = meetingAccessService.hasJoinableMeeting(updated) ? updated.getMeetingLink() : null;
+            return ResponseEntity.ok(new MeetingAccessResponseDTO(
+                    updated.getAppointmentId(),
+                    updated.getMeetingProvider(),
+                    updated.getMeetingStatus(),
+                    safeLink));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
+        }
     }
 
     /** Reschedules date/slot — restricted to admins or the appointment's owning doctor. */

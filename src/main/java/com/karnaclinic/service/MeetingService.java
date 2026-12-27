@@ -242,6 +242,10 @@ public class MeetingService {
             if (isTerminalOrCancelled(appointment)) {
                 return new ClaimResult(appointment, false);
             }
+            // Never trigger Google Meet generation for unpaid appointments.
+            if (!isPaymentConfirmed(appointment)) {
+                return new ClaimResult(appointment, false);
+            }
 
             LocalDateTime now = nowUtc();
             // Active lease held by another thread/instance -> skip to prevent racing inserts.
@@ -295,6 +299,64 @@ public class MeetingService {
         } catch (Exception ex) {
             return markMeetingFailure(claimed, "MEETING_CREATE_ERROR", true, false);
         }
+    }
+
+    /**
+     * Admin-initiated idempotent retry for paid appointments whose meeting failed —
+     * including {@code FAILED_PERMANENT} rows that failed before Google Calendar was
+     * connected (for example {@code GOOGLE_NOT_CONNECTED}) or after token revocation.
+     *
+     * <p><b>Safety rules:</b> Never creates a meeting for unpaid or cancelled appointments,
+     * never overwrites an existing valid {@code READY} Meet URL, and preserves the
+     * deterministic {@code meetingRequestId} so Google Calendar deduplicates remote events.</p>
+     */
+    public Appointment retryMeetingByAdmin(Long appointmentDbId) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        boolean shouldProvision = Boolean.TRUE.equals(tx.execute(status -> {
+            Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentDbId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Appointment not found: " + appointmentDbId));
+
+            if ("CANCELLED".equalsIgnoreCase(appointment.getStatus())
+                    || MeetingStatus.CANCELLED.equalsIgnoreCase(appointment.getMeetingStatus())
+                    || MeetingStatus.CANCEL_PENDING.equalsIgnoreCase(appointment.getMeetingStatus())
+                    || MeetingStatus.CANCEL_FAILED.equalsIgnoreCase(appointment.getMeetingStatus())) {
+                throw new IllegalStateException("Cancelled appointments cannot generate a meeting link.");
+            }
+            if (!isPaymentConfirmed(appointment)) {
+                throw new IllegalStateException("Payment must be verified before generating a meeting link.");
+            }
+            if (meetingAccessService.hasJoinableMeeting(appointment) && appointment.getGoogleEventId() != null) {
+                return false;
+            }
+
+            if (MeetingStatus.FAILED_PERMANENT.equalsIgnoreCase(appointment.getMeetingStatus())
+                    || MeetingStatus.NOT_REQUIRED.equalsIgnoreCase(appointment.getMeetingStatus())) {
+                appointment.setMeetingProvider(MeetingStatus.PROVIDER_GOOGLE_MEET);
+                appointment.setMeetingStatus(MeetingStatus.PENDING);
+                if (appointment.getMeetingRequestId() == null || appointment.getMeetingRequestId().isBlank()) {
+                    appointment.setMeetingRequestId("kc-meet-" + appointment.getAppointmentId());
+                }
+                appointment.setMeetingAttempts(0);
+                appointment.setMeetingErrorCode(null);
+                appointment.setMeetingNextAttemptAt(nowUtc());
+                appointmentRepository.save(appointment);
+            }
+            return true;
+        }));
+
+        if (!shouldProvision) {
+            return appointmentRepository.findByIdForUpdate(appointmentDbId)
+                    .orElseGet(() -> appointmentRepository.findById(appointmentDbId)
+                            .orElseThrow(() -> new ResourceNotFoundException("Appointment not found: " + appointmentDbId)));
+        }
+        return provisionMeetingForAppointment(appointmentDbId);
+    }
+
+    private boolean isPaymentConfirmed(Appointment appointment) {
+        String paymentStatus = appointment.getPaymentStatus();
+        return "SUCCESS".equalsIgnoreCase(paymentStatus)
+                || "PAID".equalsIgnoreCase(paymentStatus)
+                || "NOT_REQUIRED".equalsIgnoreCase(paymentStatus);
     }
 
     /**
@@ -863,7 +925,8 @@ public class MeetingService {
         }
         appointment.setMeetingErrorCode(errorCode);
         int attempts = appointment.getMeetingAttempts() == null ? 1 : appointment.getMeetingAttempts();
-        if (retryable && attempts < MAX_ATTEMPTS) {
+        boolean willRetry = retryable && attempts < MAX_ATTEMPTS;
+        if (willRetry) {
             appointment.setMeetingStatus(MeetingStatus.FAILED);
             appointment.setMeetingNextAttemptAt(nextBackoffTime(attempts));
         } else {
@@ -872,6 +935,13 @@ public class MeetingService {
             appointment.setMeetingStatus(MeetingStatus.FAILED_PERMANENT);
             appointment.setMeetingNextAttemptAt(null);
         }
+        log.warn(
+                "Google Meet provisioning failed: appointmentId={}, status={}, errorCode={}, attempts={}, retryable={}",
+                appointment.getAppointmentId(),
+                appointment.getMeetingStatus(),
+                errorCode,
+                attempts,
+                willRetry);
         return appointmentRepository.save(appointment);
     }
 
