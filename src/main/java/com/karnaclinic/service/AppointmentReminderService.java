@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -17,7 +18,25 @@ import com.karnaclinic.repository.AppointmentRepository;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Scheduled background service polling today's {@code BOOKED} appointments every minute and
+ * dispatching upcoming-consultation reminders via email and WhatsApp.
+ *
+ * <p>Architectural role: Activated by {@code @EnableScheduling} on
+ * {@code KarnaClinicBackendApplication}. Explicitly uses {@code Asia/Kolkata} timezone so
+ * appointment slot strings match Indian clinic hours regardless of container host UTC timezone.</p>
+ *
+ * <p><b>Verified discrepancies / limitations in current implementation:</b></p>
+ * <ul>
+ *   <li>Inline comments state reminders trigger at <b>29–30 minutes</b> before the slot,
+ *       but the actual condition checks {@code minutesUntil >= 15 && minutesUntil <= 20}.</li>
+ *   <li>{@link #sendReminder} marks {@code reminderSent = true} even if all four outbound
+ *       email/WhatsApp calls throw exceptions (preventing retries).</li>
+ *   <li>Logs patient names and appointment details to {@code System.out}.</li>
+ * </ul>
+ */
 @Service
+@Lazy(false)
 @RequiredArgsConstructor
 public class AppointmentReminderService {
 
@@ -26,6 +45,8 @@ public class AppointmentReminderService {
     private final EmailService emailService;
 
     private final WhatsAppService whatsAppService;
+
+    private final MeetingAccessService meetingAccessService;
 
     private static final ZoneId INDIA_ZONE =
             ZoneId.of("Asia/Kolkata");
@@ -46,6 +67,10 @@ public class AppointmentReminderService {
      * If an appointment is approximately 30 minutes away,
      * the reminder is sent.
      *
+     */
+    /**
+     * Polls every 60 seconds (after a 10-second startup delay) for today's {@code BOOKED}
+     * appointments (using {@code Asia/Kolkata}) whose reminder flag is still {@code false}.
      */
     @Scheduled(
             fixedRate = 60000,
@@ -141,10 +166,10 @@ public class AppointmentReminderService {
                     ).toMinutes();
 
             /*
-             * Send reminder when appointment is
-             * between 29 and 30 minutes away.
+             * NOTE: Previous comment stated "29 and 30 minutes away", but the actual guard
+             * triggers when the appointment is between 15 and 20 minutes away.
              *
-             * This prevents repeated sending.
+             * Combined with reminderSent = true, this prevents repeated sending.
              */
             if (minutesUntil >= 15 &&
                     minutesUntil <= 20) {
@@ -170,8 +195,24 @@ public class AppointmentReminderService {
      * SEND ALL REMINDERS
      * ============================================================
      */
+    /**
+     * Dispatches patient and admin reminder notifications (email + WhatsApp) independently,
+     * then sets {@code reminderSent = true} even if one or more deliveries fail.
+     */
     private void sendReminder(
             Appointment appointment) {
+
+        // Never send a consultation reminder containing a missing or invalid meeting link.
+        // Leave reminderSent=false so once MeetingRetryScheduler repairs the Meet event,
+        // the reminder can be sent safely while still inside the reminder window.
+        if (!meetingAccessService.hasJoinableMeeting(appointment)) {
+            System.err.println(
+                    "Appointment reminder deferred: Google Meet link not READY for "
+                            + appointment.getAppointmentId()
+                            + " (status=" + appointment.getMeetingStatus() + ")"
+            );
+            return;
+        }
 
         System.out.println(
                 "===================================="

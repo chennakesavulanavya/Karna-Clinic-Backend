@@ -1,6 +1,8 @@
 package com.karnaclinic.entity;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
@@ -61,4 +63,14 @@ public class GoogleOAuthCredential {
     /** Sanitized machine-readable error code (never raw tokens or exception stacks). */
     @Column(name = "last_error")
     private String lastError;
+
+    /** Returns {@link #connectedAt} as an unambiguous UTC {@link Instant} (zero schema change). */
+    public Instant getConnectedAtUtc() {
+        return connectedAt != null ? connectedAt.toInstant(ZoneOffset.UTC) : null;
+    }
+
+    /** Returns {@link #updatedAt} as an unambiguous UTC {@link Instant} (zero schema change). */
+    public Instant getUpdatedAtUtc() {
+        return updatedAt != null ? updatedAt.toInstant(ZoneOffset.UTC) : null;
+    }
 }

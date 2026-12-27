@@ -16,6 +16,30 @@ import org.springframework.web.client.RestTemplate;
 import com.karnaclinic.entity.Appointment;
 import com.karnaclinic.entity.Prescription;
 
+/**
+ * Outbound notification service integrating Meta's WhatsApp Cloud API
+ * ({@code <whatsapp.api.url>/<phoneNumberId>/messages}).
+ *
+ * <p>Architectural role: Sends approved WhatsApp template messages for appointment
+ * confirmations, admin booking alerts, prescription-ready links, and scheduled reminders.
+ * Unlike {@code EmailService}, this class properly injects the shared {@link RestTemplate}
+ * bean provided by {@code WebConfig}.</p>
+ *
+ * <p><b>Key implementation notes:</b></p>
+ * <ul>
+ *   <li>{@link #safeValue} replaces {@code null}/blank strings with {@code "Not provided"}
+ *       to avoid Meta Graph API error {@code 131008} (empty template parameter).</li>
+ *   <li>{@link #formatPhone} normalizes 10-digit Indian phone numbers by prepending
+ *       country code {@code "91"} after stripping {@code +}, spaces, and hyphens.</li>
+ *   <li>{@link #sendMessage} (free-form text) is private and unused; all active flows use
+ *       pre-approved templates required by WhatsApp Business messaging policy outside the
+ *       24-hour customer service window.</li>
+ *   <li>Logs recipient phone numbers, template parameters, and API response bodies to
+ *       {@code System.out}/{@code System.err} (PII logging concern).</li>
+ *   <li>Delivery exceptions are caught locally so WhatsApp outages never roll back
+ *       appointments or prescriptions.</li>
+ * </ul>
+ */
 @Service
 public class WhatsAppService {
 
@@ -28,10 +52,10 @@ public class WhatsAppService {
     @Value("${whatsapp.access.token}")
     private String accessToken;
 
-    @Value("${admin.whatsapp.number.1}")
+    @Value("${admin.whatsapp.number.1:}")
     private String adminNumber1;
 
-    @Value("${admin.whatsapp.number.2}")
+    @Value("${admin.whatsapp.number.2:}")
     private String adminNumber2;
 
     @Value("${WHATSAPP_TEMPLATE_ADMIN_APPOINTMENT}")
@@ -53,9 +77,23 @@ public class WhatsAppService {
     private String frontendPublicUrl;
 
     private final RestTemplate restTemplate;
+    private final MeetingAccessService meetingAccessService;
 
-    public WhatsAppService(RestTemplate restTemplate) {
+    public WhatsAppService(RestTemplate restTemplate, MeetingAccessService meetingAccessService) {
         this.restTemplate = restTemplate;
+        this.meetingAccessService = meetingAccessService;
+    }
+
+    /**
+     * Returns the Google Meet URL only when {@code meetingStatus == READY} and the URL passes
+     * strict {@code https://meet.google.com/} validation; otherwise returns honest pending copy
+     * so templates never send broken or non-Google links.
+     */
+    private String safeMeetingLink(Appointment appointment) {
+        if (meetingAccessService.hasJoinableMeeting(appointment)) {
+            return appointment.getMeetingLink().trim();
+        }
+        return "Link pending - will be shared shortly";
     }
 
 
@@ -75,6 +113,10 @@ public class WhatsAppService {
      * This prevents WhatsApp error 131008.
      */
 
+    /**
+     * Normalizes {@code null}/blank inputs to {@code "Not provided"} to prevent Meta
+     * WhatsApp Cloud API error {@code 131008} (empty template parameter rejected).
+     */
     private String safeValue(String value) {
 
         if (value == null || value.trim().isEmpty()) {
@@ -506,295 +548,128 @@ public class WhatsAppService {
      *
      */
 
+    /**
+     * Sends an approved WhatsApp Business template message via Meta Graph API.
+     * Used by patient/admin confirmations and reminders.
+     */
     private void sendTemplateMessage(
+            String phone,
+            String templateName,
+            List<String> parameters) {
+        sendTemplateMessageChecked(phone, templateName, parameters);
+    }
+
+    /**
+     * Sends an approved WhatsApp Business template message and returns actual delivery
+     * status so callers never mark failed WhatsApp sends as delivered (GM-CR-04).
+     *
+     * @return {@code true} only when Meta Graph API accepted the request with 2xx
+     */
+    private boolean sendTemplateMessageChecked(
             String phone,
             String templateName,
             List<String> parameters) {
 
         try {
-
             if (phone == null || phone.isBlank()) {
-
-                System.out.println(
-                        "WhatsApp template skipped: phone is missing."
-                );
-
-                return;
+                return false;
             }
-
-            if (templateName == null ||
-                    templateName.isBlank()) {
-
-                System.err.println(
-                        "WhatsApp template skipped: template name is missing."
-                );
-
-                return;
+            if (templateName == null || templateName.isBlank()) {
+                return false;
+            }
+            if (parameters == null || parameters.isEmpty()) {
+                return false;
             }
 
             phone = formatPhone(phone);
 
-
-            /*
-             * =====================================================
-             * VALIDATE PARAMETERS
-             * =====================================================
-             */
-
-            if (parameters == null ||
-                    parameters.isEmpty()) {
-
-                System.err.println(
-                        "WhatsApp template skipped: parameters are missing."
-                );
-
-                return;
-            }
-
-
-            /*
-             * Convert every parameter into a safe value.
-             */
-
-            List<Map<String, Object>> bodyParameters =
-                    new ArrayList<>();
-
+            List<Map<String, Object>> bodyParameters = new ArrayList<>();
             for (String parameter : parameters) {
-
-                Map<String, Object> item =
-                        new HashMap<>();
-
-                item.put(
-                        "type",
-                        "text"
-                );
-
-                item.put(
-                        "text",
-                        safeValue(parameter)
-                );
-
+                Map<String, Object> item = new HashMap<>();
+                item.put("type", "text");
+                item.put("text", safeValue(parameter));
                 bodyParameters.add(item);
             }
 
+            Map<String, Object> bodyComponent = new HashMap<>();
+            bodyComponent.put("type", "body");
+            bodyComponent.put("parameters", bodyParameters);
 
-            /*
-             * =====================================================
-             * BODY COMPONENT
-             * =====================================================
-             */
+            Map<String, Object> template = new HashMap<>();
+            template.put("name", templateName);
+            template.put("language", Map.of("code", "en"));
+            template.put("components", List.of(bodyComponent));
 
-            Map<String, Object> bodyComponent =
-                    new HashMap<>();
+            Map<String, Object> body = new HashMap<>();
+            body.put("messaging_product", "whatsapp");
+            body.put("to", phone);
+            body.put("type", "template");
+            body.put("template", template);
 
-            bodyComponent.put(
-                    "type",
-                    "body"
-            );
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(accessToken);
 
-            bodyComponent.put(
-                    "parameters",
-                    bodyParameters
-            );
+            String url = whatsappApiUrl + "/" + phoneNumberId + "/messages";
+            ResponseEntity<String> response = restTemplate.postForEntity(
+                    url,
+                    new HttpEntity<>(body, headers),
+                    String.class);
 
-
-            /*
-             * =====================================================
-             * TEMPLATE
-             * =====================================================
-             */
-
-            Map<String, Object> template =
-                    new HashMap<>();
-
-            template.put(
-                    "name",
-                    templateName
-            );
-
-            Map<String, String> language =
-                    new HashMap<>();
-
-            language.put(
-                    "code",
-                    "en"
-            );
-
-            template.put(
-                    "language",
-                    language
-            );
-
-            template.put(
-                    "components",
-                    List.of(bodyComponent)
-            );
-
-
-            /*
-             * =====================================================
-             * FINAL REQUEST
-             * =====================================================
-             */
-
-            Map<String, Object> body =
-                    new HashMap<>();
-
-            body.put(
-                    "messaging_product",
-                    "whatsapp"
-            );
-
-            body.put(
-                    "to",
-                    phone
-            );
-
-            body.put(
-                    "type",
-                    "template"
-            );
-
-            body.put(
-                    "template",
-                    template
-            );
-
-
-            HttpHeaders headers =
-                    new HttpHeaders();
-
-            headers.setContentType(
-                    MediaType.APPLICATION_JSON
-            );
-
-            headers.setBearerAuth(
-                    accessToken
-            );
-
-
-            HttpEntity<Map<String, Object>> request =
-                    new HttpEntity<>(
-                            body,
-                            headers
-                    );
-
-
-            /*
-             * =====================================================
-             * DEBUG LOG
-             * =====================================================
-             */
-
-            System.out.println(
-                    "===================================="
-            );
-
-            System.out.println(
-                    "Sending WhatsApp Template"
-            );
-
-            System.out.println(
-                    "Template : " + templateName
-            );
-
-            System.out.println(
-                    "To       : " + phone
-            );
-
-            System.out.println(
-                    "Parameters:");
-            System.out.println(
-                    parameters
-            );
-
-            System.out.println(
-                    "===================================="
-            );
-
-
-            /*
-             * =====================================================
-             * API REQUEST
-             * =====================================================
-             */
-
-            String url =
-                    whatsappApiUrl
-                            + "/"
-                            + phoneNumberId
-                            + "/messages";
-
-            ResponseEntity<String> response =
-                    restTemplate.postForEntity(
-                            url,
-                            request,
-                            String.class
-                    );
-
-
-            /*
-             * =====================================================
-             * SUCCESS LOG
-             * =====================================================
-             */
-
-            System.out.println(
-                    "===================================="
-            );
-
-            System.out.println(
-                    "WhatsApp Template API Request Accepted"
-            );
-
-            System.out.println(
-                    "Template : " + templateName
-            );
-
-            System.out.println(
-                    "To       : " + phone
-            );
-
-            System.out.println(
-                    "Status   : " + response.getStatusCode()
-            );
-
-            System.out.println(
-                    "Response : " + response.getBody()
-            );
-
-            System.out.println(
-                    "===================================="
-            );
-
+            return response != null && response.getStatusCode().is2xxSuccessful();
         } catch (Exception e) {
-
             System.err.println(
-                    "===================================="
-            );
-
-            System.err.println(
-                    "WhatsApp Template Message Failed"
-            );
-
-            System.err.println(
-                    "To       : " + phone
-            );
-
-            System.err.println(
-                    "Template : " + templateName
-            );
-
-            System.err.println(
-                    "Reason   : " + e.getMessage()
-            );
-
-            System.err.println(
-                    "===================================="
-            );
+                    "WhatsApp template send failed (" + templateName + "): "
+                            + e.getClass().getSimpleName());
+            return false;
         }
     }
 
+    /**
+     * Dispatches patient and admin WhatsApp Meet-link notifications only when the
+     * appointment has a verified {@code READY} Google Meet URL. Returns {@code true}
+     * only when every attempted delivery succeeded (GM-CR-04).
+     */
+    public boolean sendMeetingLinkReadyTracked(Appointment appointment) {
+        if (!meetingAccessService.hasJoinableMeeting(appointment)) {
+            return false;
+        }
+        boolean patientOk = true;
+        if (appointment.getPhone() != null && !appointment.getPhone().isBlank()) {
+            List<String> patientParams = List.of(
+                    safeValue(appointment.getFullName()),
+                    safeValue(appointment.getAppointmentId()),
+                    safeValue(appointment.getDoctorName()),
+                    safeValue(appointment.getSpecialization()),
+                    safeValue(String.valueOf(appointment.getAppointmentDate())),
+                    safeValue(appointment.getSlot()),
+                    safeMeetingLink(appointment));
+            patientOk = sendTemplateMessageChecked(
+                    appointment.getPhone(),
+                    appointmentTemplateName,
+                    patientParams);
+        }
+
+        List<String> adminParams = List.of(
+                safeValue(appointment.getFullName()),
+                safeValue(appointment.getPhone()),
+                safeValue(appointment.getEmail()),
+                safeValue(appointment.getDoctorName()),
+                safeValue(String.valueOf(appointment.getAppointmentDate())),
+                safeValue(appointment.getSlot()),
+                safeValue(appointment.getAppointmentId()),
+                safeMeetingLink(appointment));
+
+        boolean admin1Ok = true;
+        if (adminNumber1 != null && !adminNumber1.isBlank()) {
+            admin1Ok = sendTemplateMessageChecked(adminNumber1, adminAppointmentTemplateName, adminParams);
+        }
+        boolean admin2Ok = true;
+        if (adminNumber2 != null && !adminNumber2.isBlank()) {
+            admin2Ok = sendTemplateMessageChecked(adminNumber2, adminAppointmentTemplateName, adminParams);
+        }
+        return patientOk && admin1Ok && admin2Ok;
+    }
 
     /*
      * ============================================================
@@ -802,6 +677,10 @@ public class WhatsAppService {
      * ============================================================
      */
 
+    /**
+     * Strips formatting characters and prefixes {@code "91"} to 10-digit Indian numbers
+     * so recipients match Meta Cloud API E.164 expectations (without leading {@code +}).
+     */
     private String formatPhone(String phone) {
 
         if (phone == null) {
@@ -908,9 +787,7 @@ public class WhatsAppService {
                                 appointment.getSlot()
                         ),
 
-                        safeValue(
-                                appointment.getMeetingLink()
-                        )
+                        safeMeetingLink(appointment)
                 );
 
 
@@ -999,9 +876,7 @@ public class WhatsAppService {
                                 appointment.getAppointmentId()
                         ),
 
-                        safeValue(
-                                appointment.getMeetingLink()
-                        )
+                        safeMeetingLink(appointment)
                 );
 
 
@@ -1066,8 +941,17 @@ public class WhatsAppService {
      * ============================================================
      */
 
+    public void sendPrescriptionReady(Prescription prescription) {
+        sendPrescriptionReady(prescription, null);
+    }
+
+    /**
+     * Builds the scoped prescription view link using {@code FRONTEND_PUBLIC_URL} plus the
+     * expiring {@code RX} capability token and sends the prescription-ready WhatsApp template.
+     */
     public void sendPrescriptionReady(
-            Prescription prescription) {
+            Prescription prescription,
+            String accessToken) {
 
         if (prescription == null) {
 
@@ -1098,27 +982,16 @@ public class WhatsAppService {
                     );
 
 
-            /*
-             * =====================================================
-             * KARNA CLINIC PUBLIC PRESCRIPTION URL
-             * =====================================================
-             *
-             * frontendPublicUrl should be:
-             *
-             * https://karnaclinic.com
-             *
-             * Then the final URL becomes:
-             *
-             * https://karnaclinic.com/prescription/view/87
-             *
-             */
-
+            String tokenQuery = (accessToken != null && !accessToken.isBlank())
+                    ? "?token=" + java.net.URLEncoder.encode(accessToken, java.nio.charset.StandardCharsets.UTF_8)
+                    : "";
             String prescriptionUrl =
                     safeValue(frontendPublicUrl)
                             + "/prescription/view/"
                             + safeValue(
                                     prescription.getAppointmentId()
-                            );
+                            )
+                            + tokenQuery;
 
 
             sendPrescriptionTemplateMessage(
@@ -1213,9 +1086,7 @@ public class WhatsAppService {
                                 appointment.getSlot()
                         ),
 
-                        safeValue(
-                                appointment.getMeetingLink()
-                        )
+                        safeMeetingLink(appointment)
                 );
 
 
@@ -1300,9 +1171,7 @@ public class WhatsAppService {
                                 appointment.getAppointmentId()
                         ),
 
-                        safeValue(
-                                appointment.getMeetingLink()
-                        )
+                        safeMeetingLink(appointment)
                 );
 
 
@@ -1351,6 +1220,69 @@ public class WhatsAppService {
         System.out.println(
                 "Admin appointment reminder WhatsApp processed."
         );
+    }
+
+    /**
+     * Non-blocking WhatsApp reassignment notice to the patient. Never throws or logs PII.
+     */
+    public boolean sendAppointmentReassignedPatient(Appointment appointment, String previousDoctorName) {
+        if (appointment == null || appointment.getPhone() == null || appointment.getPhone().isBlank()) {
+            return false;
+        }
+        String linkText = safeMeetingLink(appointment);
+        String msg = "Karna Clinic: Your upcoming consultation (" + safeValue(appointment.getAppointmentId())
+                + ") on " + safeValue(String.valueOf(appointment.getAppointmentDate()))
+                + " at " + safeValue(appointment.getSlot())
+                + " has been updated from " + safeValue(previousDoctorName)
+                + " to " + safeValue(appointment.getDoctorName())
+                + ". Your date, time, and payment remain unchanged. Meeting link: " + linkText;
+        return sendTextMessageChecked(appointment.getPhone(), msg);
+    }
+
+    /** Non-blocking WhatsApp reassignment notice to the newly assigned doctor. */
+    public boolean sendAppointmentReassignedDoctor(Appointment appointment, com.karnaclinic.entity.Doctor targetDoctor) {
+        if (appointment == null || targetDoctor == null
+                || targetDoctor.getPhone() == null || targetDoctor.getPhone().isBlank()) {
+            return false;
+        }
+        String msg = "Karna Clinic: Upcoming consultation " + safeValue(appointment.getAppointmentId())
+                + " on " + safeValue(String.valueOf(appointment.getAppointmentDate()))
+                + " at " + safeValue(appointment.getSlot())
+                + " has been reassigned to your schedule.";
+        return sendTextMessageChecked(targetDoctor.getPhone(), msg);
+    }
+
+    private boolean sendTextMessageChecked(String rawPhone, String message) {
+        if (rawPhone == null || rawPhone.isBlank()
+                || whatsappApiUrl == null || whatsappApiUrl.isBlank()
+                || phoneNumberId == null || phoneNumberId.isBlank()
+                || accessToken == null || accessToken.isBlank()) {
+            return false;
+        }
+        try {
+            String phone = formatPhone(rawPhone);
+            String url = whatsappApiUrl + "/" + phoneNumberId + "/messages";
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(accessToken);
+
+            Map<String, Object> text = new HashMap<>();
+            text.put("body", safeValue(message));
+
+            Map<String, Object> body = new HashMap<>();
+            body.put("messaging_product", "whatsapp");
+            body.put("to", phone);
+            body.put("type", "text");
+            body.put("text", text);
+
+            ResponseEntity<String> response = restTemplate.postForEntity(
+                    url,
+                    new HttpEntity<>(body, headers),
+                    String.class);
+            return response.getStatusCode().is2xxSuccessful();
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
 }

@@ -4,37 +4,42 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.karnaclinic.entity.GoogleOAuthCredential;
+import com.karnaclinic.entity.GoogleOAuthPendingState;
 import com.karnaclinic.repository.GoogleOAuthCredentialRepository;
+import com.karnaclinic.repository.GoogleOAuthPendingStateRepository;
 import com.karnaclinic.service.GoogleCalendarGateway.AccessTokenResult;
 import com.karnaclinic.service.GoogleCalendarGateway.GoogleApiException;
 import com.karnaclinic.service.GoogleCalendarGateway.TokenExchangeResult;
 
 /**
  * Manages the clinic's single Google OAuth 2.0 connection: consent URL generation with
- * CSRF {@code state}, encrypted refresh-token persistence, and thread-safe in-memory
- * access-token caching with automatic refresh before expiry.
+ * durable single-use CSRF {@code state}, encrypted refresh-token persistence, and
+ * thread-safe in-memory access-token caching with automatic refresh before expiry.
  *
  * <p><b>Why store only an encrypted refresh token?</b> Google access tokens expire in
  * ~1 hour and are kept strictly in RAM (never in the DB or API responses). Refresh tokens
  * are long-lived, so they are encrypted with AES-256-GCM before saving to
- * {@code google_oauth_credentials}. On {@code invalid_grant} revocation, the stored state
- * flips to {@code DISCONNECTED} cleanly without logging sensitive token strings.</p>
+ * {@code google_oauth_credentials}. Pending OAuth CSRF nonce digests are stored durably in
+ * {@code google_oauth_pending_states} (V13) and consumed atomically via conditional
+ * {@code DELETE}, surviving restarts and multi-instance deployments (P3543-MED-04).</p>
  */
 @Service
 public class GoogleOAuthService {
@@ -45,37 +50,57 @@ public class GoogleOAuthService {
     private static final String GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 
     private final GoogleOAuthCredentialRepository credentialRepository;
+    private final GoogleOAuthPendingStateRepository pendingStateRepository;
     private final GoogleCalendarGateway calendarGateway;
     private final GoogleTokenCryptoService cryptoService;
     private final String clientId;
     private final String redirectUri;
     private final String stateSecret;
-
-    // Single-use nonce store preventing OAuth CSRF state replay within the 10-minute TTL window.
-    // Maps cryptographically random nonce -> bound metadata (admin principal + expiry).
-    private final ConcurrentHashMap<String, PendingOAuthState> pendingStates = new ConcurrentHashMap<>();
+    private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
-
-    private record PendingOAuthState(String adminPrincipal, String purpose, Instant expiresAt) {
-    }
 
     // Synchronized in-memory access-token cache (never persisted or exposed to React).
     private String cachedAccessToken;
     private Instant cachedExpiresAt = Instant.EPOCH;
 
+    @Autowired
     public GoogleOAuthService(
             GoogleOAuthCredentialRepository credentialRepository,
+            GoogleOAuthPendingStateRepository pendingStateRepository,
             GoogleCalendarGateway calendarGateway,
             GoogleTokenCryptoService cryptoService,
             @Value("${google.client.id:${GOOGLE_CLIENT_ID:}}") String clientId,
             @Value("${google.redirect.uri:${GOOGLE_REDIRECT_URI:http://localhost:8080/oauth2/callback/google}}") String redirectUri,
             @Value("${GOOGLE_OAUTH_STATE_SECRET:${AUTH_TOKEN_SECRET:}}") String stateSecret) {
+        this(
+                credentialRepository,
+                pendingStateRepository,
+                calendarGateway,
+                cryptoService,
+                clientId,
+                redirectUri,
+                stateSecret,
+                Clock.systemUTC());
+    }
+
+    /** Constructor allowing deterministic clock control in automated tests. */
+    public GoogleOAuthService(
+            GoogleOAuthCredentialRepository credentialRepository,
+            GoogleOAuthPendingStateRepository pendingStateRepository,
+            GoogleCalendarGateway calendarGateway,
+            GoogleTokenCryptoService cryptoService,
+            String clientId,
+            String redirectUri,
+            String stateSecret,
+            Clock clock) {
         this.credentialRepository = credentialRepository;
+        this.pendingStateRepository = pendingStateRepository;
         this.calendarGateway = calendarGateway;
         this.cryptoService = cryptoService;
         this.clientId = clientId;
         this.redirectUri = redirectUri;
         this.stateSecret = stateSecret;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     /**
@@ -128,7 +153,7 @@ public class GoogleOAuthService {
         }
 
         String encryptedRefresh = cryptoService.encrypt(tokens.refreshToken());
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        LocalDateTime now = nowUtc();
 
         GoogleOAuthCredential credential = GoogleOAuthCredential.builder()
                 .id(GoogleOAuthCredential.CLINIC_CREDENTIAL_ID)
@@ -271,7 +296,8 @@ public class GoogleOAuthService {
         status.put("connected", GoogleOAuthCredential.STATUS_CONNECTED.equalsIgnoreCase(cred.getStatus()));
         status.put("status", cred.getStatus());
         status.put("scopes", cred.getScopes());
-        status.put("connectedAt", cred.getConnectedAt());
+        // Always emit unambiguous UTC ISO-8601 Instant string (P3543-MED-03).
+        status.put("connectedAt", cred.getConnectedAtUtc() != null ? cred.getConnectedAtUtc().toString() : null);
         status.put("lastError", cred.getLastError());
         return status;
     }
@@ -296,31 +322,43 @@ public class GoogleOAuthService {
 
     private String generateSignedState(String adminPrincipal, String purpose) {
         if (stateSecret == null || stateSecret.isBlank()) {
-            throw new IllegalStateException("AUTH_TOKEN_SECRET must be configured for Google OAuth CSRF state.");
+            throw new IllegalStateException(
+                    "GOOGLE_OAUTH_STATE_SECRET (or fallback AUTH_TOKEN_SECRET) must be configured for Google OAuth CSRF state.");
         }
-        pruneExpiredStates();
+        LocalDateTime now = nowUtc();
+        pruneExpiredStates(now);
 
         byte[] nonceBytes = new byte[16];
         secureRandom.nextBytes(nonceBytes);
         String nonce = Base64.getUrlEncoder().withoutPadding().encodeToString(nonceBytes);
-        Instant expiresAt = Instant.now().plusSeconds(STATE_TTL_SECONDS);
+        Instant nowInstant = clock.instant();
+        Instant expiresAtInstant = nowInstant.plusSeconds(STATE_TTL_SECONDS);
+        LocalDateTime expiresAtUtc = LocalDateTime.ofInstant(expiresAtInstant, ZoneOffset.UTC);
         String safeAdmin = adminPrincipal.replace("|", "");
 
-        pendingStates.put(nonce, new PendingOAuthState(safeAdmin, purpose, expiresAt));
+        pendingStateRepository.save(GoogleOAuthPendingState.builder()
+                .nonceHash(hashNonce(nonce))
+                .adminPrincipal(safeAdmin)
+                .purpose(purpose)
+                .expiresAt(expiresAtUtc)
+                .createdAt(now)
+                .build());
 
-        String raw = "google-oauth|" + nonce + "|" + safeAdmin + "|" + purpose + "|" + expiresAt.getEpochSecond();
+        String raw = "google-oauth|" + nonce + "|" + safeAdmin + "|" + purpose + "|" + expiresAtInstant.getEpochSecond();
         String payload = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(raw.getBytes(StandardCharsets.UTF_8));
         return payload + "." + sign(payload);
     }
 
     /**
-     * Validates signature, structure, expiration, expected purpose, and single-use nonce.
-     * Atomically removes the nonce from {@link #pendingStates} so replayed or forged
-     * callbacks can never reuse a state or overwrite an existing clinic connection.
+     * Validates signature, structure, expiration, expected purpose, and durable
+     * single-use nonce digest in PostgreSQL ({@code google_oauth_pending_states}).
+     * Atomic conditional {@code DELETE} guarantees at most ONE callback succeeds across
+     * restarts and multiple application instances (P3543-MED-04).
      */
     private String verifyAndConsumeSignedState(String state, String expectedPurpose) {
-        pruneExpiredStates();
+        LocalDateTime now = nowUtc();
+        pruneExpiredStates(now);
         if (stateSecret == null || stateSecret.isBlank() || state == null || state.isBlank()) {
             throw new GoogleApiException("INVALID_OAUTH_STATE", "Invalid or missing OAuth state parameter.", false, false, null);
         }
@@ -348,20 +386,17 @@ public class GoogleOAuthService {
             if (!expectedPurpose.equals(purpose) || adminPrincipal.isBlank()) {
                 throw new GoogleApiException("INVALID_OAUTH_STATE", "OAuth state binding mismatch.", false, false, null);
             }
-            if (Instant.now().getEpochSecond() > expiresAtEpoch) {
-                pendingStates.remove(nonce);
+            String nonceHash = hashNonce(nonce);
+            if (clock.instant().getEpochSecond() > expiresAtEpoch) {
+                pendingStateRepository.deleteById(nonceHash);
                 throw new GoogleApiException("EXPIRED_OAUTH_STATE", "OAuth state has expired.", false, false, null);
             }
 
-            // Atomic single-use removal: guarantees concurrent or repeated callbacks fail.
-            PendingOAuthState pending = pendingStates.remove(nonce);
-            if (pending == null) {
+            // Atomic DB-backed single-use consumption (survives restarts & multi-instance races).
+            int consumed = pendingStateRepository.consumeMatchingState(
+                    nonceHash, adminPrincipal, purpose, now);
+            if (consumed != 1) {
                 throw new GoogleApiException("REPLAYED_OAUTH_STATE", "OAuth state was already used or unknown.", false, false, null);
-            }
-            if (!pending.adminPrincipal().equals(adminPrincipal)
-                    || !pending.purpose().equals(purpose)
-                    || Instant.now().isAfter(pending.expiresAt())) {
-                throw new GoogleApiException("INVALID_OAUTH_STATE", "OAuth state did not match initiating admin.", false, false, null);
             }
             return adminPrincipal;
         } catch (GoogleApiException ex) {
@@ -386,18 +421,31 @@ public class GoogleOAuthService {
             if (fields.length != 5) {
                 return false;
             }
-            PendingOAuthState pending = pendingStates.get(fields[1]);
-            return pending != null
-                    && expectedAdminPrincipal.equals(pending.adminPrincipal())
-                    && Instant.now().isBefore(pending.expiresAt());
+            return pendingStateRepository.findById(hashNonce(fields[1]))
+                    .filter(pending -> expectedAdminPrincipal.equals(pending.getAdminPrincipal()))
+                    .filter(pending -> nowUtc().isBefore(pending.getExpiresAt()))
+                    .isPresent();
         } catch (Exception ex) {
             return false;
         }
     }
 
-    private void pruneExpiredStates() {
-        Instant now = Instant.now();
-        pendingStates.entrySet().removeIf(entry -> now.isAfter(entry.getValue().expiresAt()));
+    private void pruneExpiredStates(LocalDateTime nowUtc) {
+        pendingStateRepository.deleteExpiredStates(nowUtc);
+    }
+
+    private LocalDateTime nowUtc() {
+        return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+    }
+
+    static String hashNonce(String nonce) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(nonce.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to hash OAuth state nonce.", ex);
+        }
     }
 
     private String sign(String data) {

@@ -221,11 +221,13 @@ class GoogleMeetMigrationTests {
 
         GoogleOAuthService oauthService = new GoogleOAuthService(
                 credentialRepository,
+                mock(com.karnaclinic.repository.GoogleOAuthPendingStateRepository.class),
                 calendarGateway,
                 cryptoService,
                 "cid",
                 "https://example.test/oauth2/callback/google",
-                TEST_HMAC_SECRET);
+                TEST_HMAC_SECRET,
+                java.time.Clock.systemUTC());
 
         GoogleApiException thrown = null;
         try {

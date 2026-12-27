@@ -1,158 +1,114 @@
 package com.karnaclinic.controller;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
-import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-import com.karnaclinic.entity.Appointment;
+import com.karnaclinic.dto.AppointmentSummaryDTO;
 import com.karnaclinic.service.AppointmentService;
+import com.karnaclinic.service.MeetingAccessService;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * REST controller powering Doctor Portal scheduling and consultation workflows under {@code /api/doctor}.
+ *
+ * <p><b>Security updates (Phase 2.2A):</b></p>
+ * <ul>
+ *   <li>Verifies authenticated caller owns {@code doctorId} (or holds {@code ROLE_ADMIN}),
+ *       returning HTTP {@code 403} for cross-doctor access attempts.</li>
+ *   <li>Returns explicit {@link AppointmentSummaryDTO} payloads without raw {@code meetingLink}
+ *       or internal Google Calendar identifiers.</li>
+ * </ul>
+ */
 @RestController
 @RequestMapping("/api/doctor")
 @RequiredArgsConstructor
-@CrossOrigin(origins = {
-        "http://localhost:5173",
-        "https://karnaclinic.com",
-        "https://www.karnaclinic.com"
-})
 public class DoctorAppointmentController {
 
     private final AppointmentService appointmentService;
-
-    /*
-    |--------------------------------------------------------------------------
-    | Dashboard Statistics
-    |--------------------------------------------------------------------------
-    */
+    private final MeetingAccessService meetingAccessService;
 
     @GetMapping("/dashboard/{doctorId}")
-    public Map<String, Object> getDashboard(
-            @PathVariable Long doctorId) {
-
-        Map<String, Object> response =
-                new HashMap<>();
-
-        response.put(
-                "todayAppointments",
-                appointmentService.getDoctorTodayAppointments(
-                        doctorId));
-
-        response.put(
-                "completedAppointments",
-                appointmentService.getDoctorCompletedAppointments(
-                        doctorId));
-
-        response.put(
-                "totalAppointments",
-                appointmentService.getDoctorTotalAppointments(
-                        doctorId));
-
-        response.put(
-                "upcomingAppointments",
-                appointmentService.getUpcomingAppointments(
-                        doctorId).size());
-
-        return response;
+    public ResponseEntity<?> getDashboard(@PathVariable Long doctorId) {
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        Map<String, Object> response = new HashMap<>();
+        response.put("todayAppointments", appointmentService.getDoctorTodayAppointments(doctorId));
+        response.put("completedAppointments", appointmentService.getDoctorCompletedAppointments(doctorId));
+        response.put("totalAppointments", appointmentService.getDoctorTotalAppointments(doctorId));
+        response.put("upcomingAppointments", appointmentService.getUpcomingAppointments(doctorId).size());
+        return ResponseEntity.ok(response);
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Today's Appointments
-    |--------------------------------------------------------------------------
-    */
 
     @GetMapping("/appointments/today/{doctorId}")
-    public List<Appointment> getTodayAppointments(
-            @PathVariable Long doctorId) {
-
-        return appointmentService
-                .getTodayAppointments(
-                        doctorId);
+    public ResponseEntity<?> getTodayAppointments(@PathVariable Long doctorId) {
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        return ResponseEntity.ok(appointmentService.getTodayAppointments(doctorId).stream()
+                .map(AppointmentSummaryDTO::fromEntity)
+                .toList());
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Upcoming Appointments
-    |--------------------------------------------------------------------------
-    */
 
     @GetMapping("/appointments/upcoming/{doctorId}")
-    public List<Appointment> getUpcomingAppointments(
-            @PathVariable Long doctorId) {
-
-        return appointmentService
-                .getUpcomingAppointments(
-                        doctorId);
+    public ResponseEntity<?> getUpcomingAppointments(@PathVariable Long doctorId) {
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        return ResponseEntity.ok(appointmentService.getUpcomingAppointments(doctorId).stream()
+                .map(AppointmentSummaryDTO::fromEntity)
+                .toList());
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | All Doctor Appointments
-    |--------------------------------------------------------------------------
-    */
 
     @GetMapping("/appointments/{doctorId}")
-    public List<Appointment> getDoctorAppointments(
-            @PathVariable Long doctorId) {
-
-        return appointmentService
-                .getDoctorAppointments(
-                        doctorId);
+    public ResponseEntity<?> getDoctorAppointments(@PathVariable Long doctorId) {
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        return ResponseEntity.ok(appointmentService.getDoctorAppointments(doctorId).stream()
+                .map(AppointmentSummaryDTO::fromEntity)
+                .toList());
     }
-    
-    /*
-    |--------------------------------------------------------------------------
-    | Patient Details
-    |--------------------------------------------------------------------------
-    */
 
     @GetMapping("/patient/{doctorId}/{appointmentId}")
-    public Appointment getPatientDetails(
+    public ResponseEntity<?> getPatientDetails(
             @PathVariable Long doctorId,
             @PathVariable Long appointmentId) {
-
-        return appointmentService.getPatientDetails(
-                doctorId,
-                appointmentId
-        );
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        return ResponseEntity.ok(AppointmentSummaryDTO.fromEntity(
+                appointmentService.getPatientDetails(doctorId, appointmentId)));
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Start Consultation
-    |--------------------------------------------------------------------------
-    */
 
     @PutMapping("/consultation/start/{doctorId}/{appointmentId}")
-    public Appointment startConsultation(
+    public ResponseEntity<?> startConsultation(
             @PathVariable Long doctorId,
             @PathVariable Long appointmentId) {
-
-        return appointmentService.startConsultation(
-                doctorId,
-                appointmentId
-        );
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        return ResponseEntity.ok(AppointmentSummaryDTO.fromEntity(
+                appointmentService.startConsultation(doctorId, appointmentId)));
     }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Complete Consultation
-    |--------------------------------------------------------------------------
-    */
 
     @PutMapping("/consultation/complete/{doctorId}/{appointmentId}")
-    public Appointment completeConsultation(
+    public ResponseEntity<?> completeConsultation(
             @PathVariable Long doctorId,
             @PathVariable Long appointmentId) {
-
-        return appointmentService.completeConsultation(
-                doctorId,
-                appointmentId
-        );
+        if (!meetingAccessService.canAccessDoctor(doctorId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Access denied.");
+        }
+        return ResponseEntity.ok(AppointmentSummaryDTO.fromEntity(
+                appointmentService.completeConsultation(doctorId, appointmentId)));
     }
-
 }
