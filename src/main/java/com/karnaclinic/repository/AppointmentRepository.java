@@ -116,15 +116,15 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
 	 * {@code IN_PROGRESS} (crashed worker lease) must carry a due timestamp so terminal jobs
 	 * are never polled infinitely.</p>
 	 */
-	@Query("""
-	        SELECT a FROM Appointment a
-	        WHERE (a.meetingStatus = 'PENDING'
-	               AND (a.meetingNextAttemptAt IS NULL OR a.meetingNextAttemptAt <= :now))
-	           OR (a.meetingStatus IN ('FAILED', 'CANCEL_PENDING', 'IN_PROGRESS')
-	               AND a.meetingNextAttemptAt IS NOT NULL
-	               AND a.meetingNextAttemptAt <= :now)
-	        ORDER BY a.meetingNextAttemptAt ASC NULLS FIRST, a.id ASC
-	        """)
+	@Query(value = """
+	        SELECT * FROM public.appointments
+	        WHERE (meeting_status = 'PENDING'
+	               AND (meeting_next_attempt_at IS NULL OR meeting_next_attempt_at <= :now))
+	           OR (meeting_status IN ('FAILED', 'CANCEL_PENDING', 'IN_PROGRESS')
+	               AND meeting_next_attempt_at IS NOT NULL
+	               AND meeting_next_attempt_at <= :now)
+	        ORDER BY meeting_next_attempt_at ASC NULLS FIRST, id ASC
+	        """, nativeQuery = true)
 	List<Appointment> findDueMeetingWork(
 	        @Param("now") LocalDateTime now
 	);
@@ -141,31 +141,31 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
 	 * ARE included so crashed workers recover cleanly on restart (including finalizing a
 	 * row stuck at max attempts into {@code FAILED_PERMANENT}).</p>
 	 */
-	@Query("""
-	        SELECT a FROM Appointment a
-	        WHERE a.meetingStatus = 'READY'
-	          AND a.meetingLink IS NOT NULL
-	          AND a.status NOT IN ('CANCELLED', 'COMPLETED')
+	@Query(value = """
+	        SELECT * FROM public.appointments
+	        WHERE meeting_status = 'READY'
+	          AND meeting_link IS NOT NULL
+	          AND status NOT IN ('CANCELLED', 'COMPLETED')
 	          AND (
-	            (a.emailMeetingLinkSent = false
+	            (email_meeting_link_sent = FALSE
 	              AND (
-	                (a.emailNotifyStatus = 'PENDING'
-	                  AND (a.emailNotifyNextAttemptAt IS NULL OR a.emailNotifyNextAttemptAt <= :now))
-	                OR (a.emailNotifyStatus IN ('FAILED', 'IN_PROGRESS')
-	                  AND a.emailNotifyNextAttemptAt IS NOT NULL
-	                  AND a.emailNotifyNextAttemptAt <= :now)
+	                (email_notify_status = 'PENDING'
+	                  AND (email_notify_next_attempt_at IS NULL OR email_notify_next_attempt_at <= :now))
+	                OR (email_notify_status IN ('FAILED', 'IN_PROGRESS')
+	                  AND email_notify_next_attempt_at IS NOT NULL
+	                  AND email_notify_next_attempt_at <= :now)
 	              ))
-	            OR (a.whatsappMeetingLinkSent = false
+	            OR (whatsapp_meeting_link_sent = FALSE
 	              AND (
-	                (a.whatsappNotifyStatus = 'PENDING'
-	                  AND (a.whatsappNotifyNextAttemptAt IS NULL OR a.whatsappNotifyNextAttemptAt <= :now))
-	                OR (a.whatsappNotifyStatus IN ('FAILED', 'IN_PROGRESS')
-	                  AND a.whatsappNotifyNextAttemptAt IS NOT NULL
-	                  AND a.whatsappNotifyNextAttemptAt <= :now)
+	                (whatsapp_notify_status = 'PENDING'
+	                  AND (whatsapp_notify_next_attempt_at IS NULL OR whatsapp_notify_next_attempt_at <= :now))
+	                OR (whatsapp_notify_status IN ('FAILED', 'IN_PROGRESS')
+	                  AND whatsapp_notify_next_attempt_at IS NOT NULL
+	                  AND whatsapp_notify_next_attempt_at <= :now)
 	              ))
 	          )
-	        ORDER BY a.id ASC
-	        """)
+	        ORDER BY id ASC
+	        """, nativeQuery = true)
 	List<Appointment> findReadyWithUnsentNotifications(
 	        @Param("now") LocalDateTime now
 	);
