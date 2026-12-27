@@ -317,7 +317,7 @@ sequenceDiagram
     BE->>DB: Verify HMAC state & atomically DELETE single-use nonce
     BE->>Google: POST authorization code + client_id + client_secret + redirect_uri
     Google-->>BE: access_token (~1h) + refresh_token
-    BE->>BE: AES-256-GCM encrypt refresh_token; cache access_token in RAM only
+    BE->>BE: AES-256-GCM encrypt refresh_token, cache access_token in RAM only
     BE->>DB: Save google_oauth_credentials (CONNECTED, scopes, UTC connected_at)
     BE-->>UI: Redirect back to Admin Settings (?googleCalendar=connected)
     Note over BE,Google: On each verified paid appointment:
